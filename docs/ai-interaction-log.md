@@ -4599,3 +4599,37 @@ Fix security audit finding F2: Online friend codes did not restrict who could jo
 ### Response Summary
 Fixed F2: the host checks a six-character, OS-random code on connect with a lockout, the listing carries only a slow hash, and the host can remove players, who cannot rejoin. Unit, Online (real Epic), LAN and frontend tests pass. Reported the compatibility break and the remaining limits.
 ---
+
+---
+## Interaction 102
+
+### User Prompt
+create release notes for the latest packaged version of the project
+
+### Interpretation
+Write player-facing Markdown release notes for the newest packaged build, following the earlier release notes and saving them to Downloads like before.
+
+### Requirements / Acceptance Criteria
+- Identify which package is the latest and which commit it was built from.
+- The notes follow the v1.3.1 layout and accurately cover the changes since v1.3.1.
+
+### Actions Taken
+- Found the latest package at `~/Downloads/Windows` (copied from `Saved/StagedBuilds/Windows`), packaged 2026-11-18 08:05. It contains `Project_Crosshair-Win64-Shipping.exe` (built 08:03), no `.pdb`, and the staged `CrosshairOnline.local.ini`. It was built after the latest commit, 7d78b0c, so it includes Interactions 99 and 101.
+- No version number is set in the project. Named it **v1.4.0** because the Online compatibility break and the new Remove player feature go beyond a patch release.
+- Wrote notes covering the stronger, host-checked friend codes and hashed listing, Remove player, loadout/stance host validation, the Shipping build, the Online compatibility break, and updated known limitations.
+
+### Files Changed
+- ~/Downloads/Project Crosshair v1.4.0 Release Notes.md (outside the repo)
+- docs/ai-interaction-log.md (this entry)
+
+### Verification
+- `git log` since v1.3.1, `git diff --stat 0d5d2cd HEAD`, a listing of the staged package, and `du -sh`: v1.3.1 is 1.6 GB extracted and the new package is 955 MB. Documentation only, so no build was run.
+
+### Notes / Follow-up
+- The package folder is still named `Windows` and has not been zipped. The notes assume `Project Crosshair v1.4.0.zip`.
+- Online has not been tested in this packaged Shipping build or between two PCs. The notes list this as a known limitation.
+- The F1 Epic portal policy check is still open.
+
+### Response Summary
+Saved v1.4.0 release notes to Downloads for the 2026-11-18 Shipping package and flagged the assumed version number, the unzipped folder and the untested Online play in the package.
+---
