@@ -4695,3 +4695,36 @@ Add a second model of each weapon type (sniper, AR, SMG, pistol), each with its 
 ### Response Summary
 Added a second model of every weapon type (Intervention/DSR-50, M4A1/AK-47, MP5/UMP45, M9/Desert Eagle) with its own model, stats and movement speed, and a Gunsmith with six attachment slots, any three at a time, visible on the gun (iron sights or a red dot on snipers, a full scope on ARs and SMGs, suppressor, mags, grips, stocks). Builds, 23 automation tests and the frontend, match, lethal, expansion, core and LAN smoke tests pass. Reported the compatibility break with older LAN builds and the untested manual and packaged play.
 ---
+
+---
+## Interaction 104
+
+### User Prompt
+I can package the game here in a minute if you will stage the commits and create a new patchnotes markdown file that I can copy and paste into github for this version, also create the new version number for me based on what you think would be best
+
+### Interpretation
+Make sure all work is committed before packaging, write GitHub release notes for the build that includes Interaction 103, and choose its version number.
+
+### Requirements / Acceptance Criteria
+- Interaction 103 is committed (c9c19df) and this log entry is committed; nothing is pushed.
+- Release notes follow the v1.4.0 layout, cover the changes since v1.4.0 accurately, and are ready to paste into GitHub.
+
+### Actions Taken
+- Chose **v1.5.0**: new features (eight weapon models, the Gunsmith) and a LAN/Online network compatibility break, but no reworked core systems, so a minor version rather than 2.0.
+- Wrote the notes from `docs/weapons-and-gunsmith.md` and Interaction 103: weapon table, Gunsmith slots and the three-attachment limit, host checks of joined players' builds, upgrading saved classes, and known limitations (carried over from v1.4.0 plus the new ones).
+- Saved them to Downloads like the earlier notes.
+
+### Files Changed
+- ~/Downloads/Project Crosshair v1.5.0 Release Notes.md (outside the repo)
+- docs/ai-interaction-log.md (this entry)
+
+### Verification
+- `git status` and `git log`: only the pre-existing `Build/Windows/FileOpenOrder/EditorOpenOrder.log` change is uncommitted. Documentation only, so no build was run.
+
+### Notes / Follow-up
+- The notes assume the package is zipped as `Project Crosshair v1.5.0.zip`.
+- No version number is stored in the project settings; the version exists only in the release notes and tag.
+
+### Response Summary
+Picked v1.5.0, saved paste-ready release notes to Downloads, and committed this log entry. Everything else was already committed in c9c19df.
+---
