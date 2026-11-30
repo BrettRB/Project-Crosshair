@@ -24,6 +24,9 @@ private:
  FString ImportedId;
  FVector GridStart=FVector::ZeroVector;
  int32 SoldierPhoto=0;
+ /** Weapon gallery: shot index (two per model, hip then aimed) and whether that shot is set up. */
+ int32 GalleryShot=0;
+ bool bGalleryReady=false;
  bool bSawSoldierReplay=false;
  bool bCheckedStartupGate=false,bCheckedStartupReady=false;
  UPROPERTY() TObjectPtr<ACameraActor> SoldierCamera;

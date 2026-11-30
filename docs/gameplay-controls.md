@@ -1,6 +1,6 @@
 # Practice controls and presentation
 
-The main menu has three choices: **Play** (Trickshot, Offline Match, LAN, Maps, Replays), **Customize** (Classes, Camos) and **Settings** (Controls, Graphics). In a game, Escape / Start opens a pause screen with Resume, Customize, Settings and Main menu (or Leave match). On any page, Escape / B goes back one level and Q / E, Tab or LB / RB switch between that page's tabs. Arrows / D-pad select rows; Left / Right adjust values; Enter / A activates. There is no quit row: Escape at the main menu opens an "Exit to desktop?" popup, which starts on Cancel.
+The main menu has three choices: **Play** (Trickshot, Offline Match, LAN, Maps, Replays), **Customize** (Classes, Gunsmith, Camos) and **Settings** (Controls, Graphics). In a game, Escape / Start opens a pause screen with Resume, Customize, Settings and Main menu (or Leave match). On any page, Escape / B goes back one level and Q / E, Tab or LB / RB switch between that page's tabs. Arrows / D-pad select rows; Left / Right adjust values; Enter / A activates. There is no quit row: Escape at the main menu opens an "Exit to desktop?" popup, which starts on Cancel.
 
 ## Saved attempt position
 
@@ -128,3 +128,9 @@ Tuning is on `UCrosshairStanceComponent` (speeds and durations) and `CrosshairLo
 - **Primary:** sniper, assault rifle or SMG. **Secondary:** SMG or the new pistol, and never the same gun twice, so a sniper and AR can no longer be carried together.
 - Saved classes that break the rule are repaired on load, keeping the primary. Bots follow the same rule, and the host enforces it for joined LAN players (`CrosshairLoadoutRules`, applied in `ApplyLoadout`).
 - **Pistol:** semi-automatic, 12 rounds. 30 damage to 12 m falling to 20 at 30 m, so four body shots up close. To regenerate it: `CROSSHAIR_WEAPON_MODELS=Pistol` with `Scripts/create_weapon_models.py`, then `Scripts/create_weapon_finishes.py`.
+
+## Weapon models and Gunsmith (2026-11-30)
+
+- Classes: Left / Right on **Primary** steps through every primary model (Intervention, DSR-50, M4A1, AK-47, MP5, UMP45); **Secondary** steps through the SMG and pistol models (MP5, UMP45, M9, Desert Eagle).
+- **Primary attachments** / **Secondary attachments** open the Gunsmith. Left / Right changes a slot; up to three slots can differ from standard. **Editing** switches between the primary and the secondary, **Reset attachments** clears them, and Escape / B returns to the class.
+- Aiming with a red dot shows the dot; a full scope on an AR or SMG shows the scope view. See [weapons and Gunsmith](weapons-and-gunsmith.md).

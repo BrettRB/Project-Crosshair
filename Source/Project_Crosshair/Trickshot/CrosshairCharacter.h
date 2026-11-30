@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Project_CrosshairCharacter.h"
+#include "CrosshairData.h"
 #include "CrosshairCharacter.generated.h"
 
 class UCrosshairCombatAppearance;
@@ -69,6 +70,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Movement") float SprintFOVKick = 6;
 	/** Prototype tuning. Speeds use cm/s; jump and gravity remain in CharacterMovement. */
 	UPROPERTY(EditDefaultsOnly, Category="Loadout") TArray<TObjectPtr<UCrosshairWeaponDefinition>> DefaultLoadout;
+	/** Other models of each weapon type (each sets its Category): the DSR-50 beside the Intervention, and so on. */
+	UPROPERTY(EditDefaultsOnly, Category="Loadout") TArray<TObjectPtr<UCrosshairWeaponDefinition>> WeaponVariants;
 	UPROPERTY(EditDefaultsOnly, Category="Targets") TSubclassOf<ACrosshairDummy> TargetClass;
 	UPROPERTY(EditDefaultsOnly, Category="Presentation") TObjectPtr<UAnimSequence> IdleAnimation;
 	UPROPERTY(EditDefaultsOnly, Category="Presentation") TObjectPtr<UAnimSequence> BodyIdleAnimation;
@@ -123,7 +126,9 @@ public:
 	/** 0 = prepare (hold), 1 = throw (release), 2 = change lethal. */
 	UFUNCTION(Server, Reliable) void ServerLethal(uint8 Action);
 	/** The joined player's own saved class, applied on the host at each spawn. */
-	UFUNCTION(Server, Reliable) void ServerApplyLoadout(int32 Primary, int32 Secondary, ECrosshairLethalType Lethal);
+	UFUNCTION(Server, Reliable) void ServerApplyLoadout(const FCrosshairClass& Class);
+	/** Walk and sprint speed scale from the weapon in hand (its model and attachments); 1 without one. */
+	float GetWeaponMoveSpeedMultiplier() const;
 	/** Host -> LAN client: hit markers and kill labels for that player's own shots. */
 	UFUNCTION(Client, Unreliable) void ClientTargetHit(bool bHeadshot, bool bWallbang);
 	UFUNCTION(Client, Reliable) void ClientMatchKill(const ACrosshairCharacter* Victim, bool bHeadshot, bool bWallbang, const FString& Weapon, bool bScopedWeapon, bool bLethal);

@@ -255,7 +255,7 @@ void UCrosshairMatchTest::TickMovement()
   Key(EKeys::W,IE_Pressed); Key(EKeys::LeftShift,IE_Pressed); Next(5); return;
  case 5:
   if (Elapsed<.7) return;
-  if (!Check(Pawn->GetSprintAlpha()==1.f && Pawn->GetCharacterMovement()->MaxWalkSpeed==Pawn->SprintSpeed && Pawn->IsSprinting(),TEXT("Holding sprint builds to full sprint speed"))) return;
+  if (!Check(Pawn->GetSprintAlpha()==1.f && FMath::IsNearlyEqual(Pawn->GetCharacterMovement()->MaxWalkSpeed,Pawn->SprintSpeed*Pawn->GetWeaponMoveSpeedMultiplier(),.01f) && Pawn->IsSprinting(),TEXT("Holding sprint builds to full sprint speed"))) return;
   Tap(EKeys::LeftControl); Next(6); return;
  case 6:
   if (Elapsed<.3) return;
@@ -301,7 +301,7 @@ void UCrosshairMatchTest::TickMovement()
   Key(EKeys::S,IE_Pressed); Next(12); return;
  case 12:
   if (Elapsed<.5) return;
-  if (!Check(Pawn->GetSprintAlpha()==0.f && Pawn->GetCharacterMovement()->MaxWalkSpeed==Pawn->WalkSpeed,TEXT("Sprint held while backing up does not sprint"))) return;
+  if (!Check(Pawn->GetSprintAlpha()==0.f && FMath::IsNearlyEqual(Pawn->GetCharacterMovement()->MaxWalkSpeed,Pawn->WalkSpeed*Pawn->GetWeaponMoveSpeedMultiplier(),.01f),TEXT("Sprint held while backing up does not sprint"))) return;
   Key(EKeys::S,IE_Released); Key(EKeys::LeftShift,IE_Released); Next(13); return;
  case 13:
   if (Elapsed<.4) return;

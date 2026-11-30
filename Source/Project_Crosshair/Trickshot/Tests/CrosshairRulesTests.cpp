@@ -448,4 +448,100 @@ bool FCrosshairServerStanceTest::RunTest(const FString&)
  TestFalse(TEXT("Out-of-range stance values are refused"),ServerAllows(S::Normal,static_cast<S>(7),true,true,true,true,true));
  return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCrosshairAttachmentRulesTest, "Crosshair.Weapon.AttachmentRules", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+bool FCrosshairAttachmentRulesTest::RunTest(const FString&)
+{
+ using namespace CrosshairAttachmentRules;
+ using ESlot=ECrosshairAttachmentSlot;
+ const FKind Sniper{false,true}, Rifle{false,false}, Sidearm{true,false};
+ TestEqual(TEXT("Six slots"),SlotCount,6);
+ TestEqual(TEXT("Three changes at a time"),MaxChanged,3);
+ // Optics: iron sights on a sniper, a full scope on a rifle, never a scope on a pistol.
+ TestTrue(TEXT("A sniper can swap its scope for iron sights or a red dot"),IsAllowed(ESlot::Optic,IronSights,Sniper) && IsAllowed(ESlot::Optic,RedDotSight,Sniper));
+ TestFalse(TEXT("A sniper already has a full scope"),IsAllowed(ESlot::Optic,FullScope,Sniper));
+ TestTrue(TEXT("A rifle can take a full scope"),IsAllowed(ESlot::Optic,FullScope,Rifle));
+ TestFalse(TEXT("A rifle already has iron sights"),IsAllowed(ESlot::Optic,IronSights,Rifle));
+ TestFalse(TEXT("A pistol takes no full scope, foregrip or stock"),IsAllowed(ESlot::Optic,FullScope,Sidearm) || IsAllowed(ESlot::Underbarrel,1,Sidearm) || IsAllowed(ESlot::Stock,1,Sidearm));
+ TestTrue(TEXT("A pistol takes a suppressor and a laser"),IsAllowed(ESlot::Muzzle,1,Sidearm) && IsAllowed(ESlot::Underbarrel,2,Sidearm));
+ // The limit: three slots may differ from standard; a fourth cannot be added until one is put back.
+ FCrosshairAttachments A;
+ TestTrue(TEXT("First change"),Step(A,ESlot::Optic,1,Rifle)==EStepResult::Changed && A.Optic==RedDotSight);
+ TestTrue(TEXT("Second change"),Step(A,ESlot::Muzzle,1,Rifle)==EStepResult::Changed && A.Muzzle==1);
+ TestTrue(TEXT("Third change"),Step(A,ESlot::Magazine,1,Rifle)==EStepResult::Changed && A.Magazine==1);
+ TestEqual(TEXT("Three in use"),CountChanged(A),3);
+ TestTrue(TEXT("A fourth slot is refused at the limit"),Step(A,ESlot::Stock,1,Rifle)==EStepResult::AtLimit && A.Stock==0);
+ TestTrue(TEXT("A slot already in use can still change"),Step(A,ESlot::Muzzle,1,Rifle)==EStepResult::Changed && A.Muzzle==2);
+ TestTrue(TEXT("Stepping past the last option returns to standard"),Step(A,ESlot::Muzzle,1,Rifle)==EStepResult::Changed && A.Muzzle==0);
+ TestTrue(TEXT("Freeing a slot lets another change"),Step(A,ESlot::Stock,-1,Rifle)==EStepResult::Changed && A.Stock==2);
+ FCrosshairAttachments P;
+ TestTrue(TEXT("A pistol has no stock options"),Step(P,ESlot::Stock,1,Sidearm)==EStepResult::NoOptions && P.Stock==0);
+ TestTrue(TEXT("Rifle optics cycle standard, red dot, full scope"),Step(P,ESlot::Optic,1,Rifle)==EStepResult::Changed && P.Optic==RedDotSight
+  && Step(P,ESlot::Optic,1,Rifle)==EStepResult::Changed && P.Optic==FullScope && Step(P,ESlot::Optic,1,Rifle)==EStepResult::Changed && P.Optic==FactoryOptic);
+ // Sanitize: what a joined player sends is made legal on the host.
+ FCrosshairAttachments Bad; Bad.Optic=FullScope; Bad.Muzzle=1; Bad.Barrel=1; Bad.Magazine=2; Bad.Underbarrel=1; Bad.Stock=9;
+ Sanitize(Bad,Sidearm);
+ TestTrue(TEXT("Illegal pistol parts become standard"),Bad.Optic==0 && Bad.Underbarrel==0 && Bad.Stock==0);
+ TestEqual(TEXT("At most three changes survive"),CountChanged(Bad),3);
+ FCrosshairAttachments Many; Many.Muzzle=1; Many.Barrel=1; Many.Magazine=1; Many.Underbarrel=1; Many.Stock=1;
+ Sanitize(Many,Rifle);
+ TestTrue(TEXT("The first three changes are kept"),Many.Muzzle==1 && Many.Barrel==1 && Many.Magazine==1 && Many.Underbarrel==0 && Many.Stock==0);
+ TestEqual(TEXT("Option names"),OptionName(ESlot::Optic,0,Sniper)+TEXT("/")+OptionName(ESlot::Optic,0,Rifle)+TEXT("/")+OptionName(ESlot::Muzzle,1,Rifle),FString(TEXT("Sniper scope/Iron sights/Suppressor")));
+ // Effects on a weapon copy.
+ auto* W=NewObject<UCrosshairWeaponDefinition>();
+ W->AimStyle=ECrosshairAimStyle::Scope; W->AimFOV=35; W->AimSeconds=.3f; W->MagazineSize=5; W->ReloadSeconds=2; W->IronSightHeight=12.3f; W->AimOffset=FVector(35,0,-15);
+ FCrosshairAttachments Iron; Iron.Optic=IronSights; Iron.Magazine=1; Iron.Stock=1;
+ Apply(*W,Iron,Sniper);
+ TestTrue(TEXT("Iron sights on a sniper: no scope view, wider zoom, faster aim, sight line centred"),W->AimStyle==ECrosshairAimStyle::IronSights && W->AimFOV>=55 && W->AimSeconds<.3f && FMath::IsNearlyEqual(W->AimOffset.Z,-12.3,.001));
+ TestEqual(TEXT("Extended mag: 5 -> 8 rounds"),W->MagazineSize,8);
+ TestTrue(TEXT("Light stock: faster movement"),W->MoveSpeedMultiplier>1.f);
+ auto* R=NewObject<UCrosshairWeaponDefinition>();
+ R->AimFOV=65; R->RecoilDegrees=.5f; R->OpticMount=FVector(6,0,10.7f);
+ FCrosshairAttachments Scoped; Scoped.Optic=FullScope; Scoped.Underbarrel=1; Scoped.Muzzle=1;
+ Apply(*R,Scoped,Rifle);
+ TestTrue(TEXT("Full scope on a rifle: scope view and high zoom"),R->AimStyle==ECrosshairAimStyle::Scope && R->AimFOV<=30);
+ TestTrue(TEXT("Foregrip and suppressor cut recoil; suppressor marks the weapon"),R->RecoilDegrees<.5f*.7f && R->bSuppressed);
+ return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCrosshairWeaponModelsTest, "Crosshair.Weapon.Models", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+bool FCrosshairWeaponModelsTest::RunTest(const FString&)
+{
+ using namespace CrosshairLoadoutRules;
+ // Menu stepping across models: every primary model in turn, never an illegal pair.
+ const TArray<int32> Counts={2,2,2,2};
+ int32 P=Sniper,PV=0,S=SMG,SV=1;
+ TArray<FString> Seen;
+ for (int32 i=0;i<6;++i) { StepPrimaryModel(P,PV,S,SV,1,Counts); Seen.Add(FString::Printf(TEXT("%d.%d"),P,PV)); TestTrue(TEXT("Legal pair"),IsPrimary(P) && IsSecondary(S) && P!=S); }
+ TestEqual(TEXT("Six primary models in order"),FString::Join(Seen,TEXT(" ")),FString(TEXT("0.1 1.0 1.1 2.0 2.1 0.0")));
+ P=Sniper; S=SMG; SV=0; Seen.Reset();
+ for (int32 i=0;i<4;++i) { StepSecondaryModel(P,S,SV,1,Counts); Seen.Add(FString::Printf(TEXT("%d.%d"),S,SV)); }
+ TestEqual(TEXT("Four secondary models"),FString::Join(Seen,TEXT(" ")),FString(TEXT("2.1 3.0 3.1 2.0")));
+ P=SMG; S=Pistol; SV=0; StepSecondaryModel(P,S,SV,1,Counts);
+ TestTrue(TEXT("An SMG primary leaves the pistol models"),S==Pistol && SV==1);
+ // The real assets: two models per type, each with its own model, name and movement speed.
+ const TCHAR* Paths[]={TEXT("DA_Sniper"),TEXT("DA_DSR50"),TEXT("DA_AR"),TEXT("DA_AK47"),TEXT("DA_SMG"),TEXT("DA_UMP45"),TEXT("DA_Pistol"),TEXT("DA_DesertEagle")};
+ const TCHAR* Names[]={TEXT("Intervention"),TEXT("DSR-50"),TEXT("M4A1"),TEXT("AK-47"),TEXT("MP5"),TEXT("UMP45"),TEXT("M9"),TEXT("Desert Eagle")};
+ const UCrosshairWeaponDefinition* Loaded[8]={};
+ for (int32 i=0;i<8;++i)
+ {
+  Loaded[i]=LoadObject<UCrosshairWeaponDefinition>(nullptr,*FString::Printf(TEXT("/Game/Crosshair/Weapons/%s.%s"),Paths[i],Paths[i]));
+  if (!TestNotNull(FString::Printf(TEXT("%s loads"),Paths[i]),Loaded[i])) return false;
+  TestEqual(FString::Printf(TEXT("%s name"),Paths[i]),Loaded[i]->DisplayName.ToString(),FString(Names[i]));
+  TestEqual(FString::Printf(TEXT("%s type"),Paths[i]),Loaded[i]->Category,i/2);
+  TestTrue(FString::Printf(TEXT("%s has a model and four camos"),Paths[i]),Loaded[i]->PresentationMesh!=nullptr && Loaded[i]->Skins.Num()==4);
+ }
+ for (int32 Type=0;Type<4;++Type)
+ {
+  const auto* First=Loaded[Type*2]; const auto* Second=Loaded[Type*2+1];
+  TestTrue(FString::Printf(TEXT("%s and %s look different"),Names[Type*2],Names[Type*2+1]),First->PresentationMesh!=Second->PresentationMesh);
+  TestFalse(FString::Printf(TEXT("%s and %s move at different speeds"),Names[Type*2],Names[Type*2+1]),FMath::IsNearlyEqual(First->MoveSpeedMultiplier,Second->MoveSpeedMultiplier));
+ }
+ TestTrue(TEXT("Snipers keep their scope as the standard optic"),Loaded[0]->AimStyle==ECrosshairAimStyle::Scope && Loaded[1]->AimStyle==ECrosshairAimStyle::Scope);
+ TestTrue(TEXT("The DSR-50 is slower to move with than the Intervention"),Loaded[1]->MoveSpeedMultiplier<Loaded[0]->MoveSpeedMultiplier);
+ // Match damage of the second models (100 health).
+ auto ShotsToKill=[](float Damage){ return FMath::CeilToInt(100.f/FMath::Max(Damage,.01f)); };
+ TestEqual(TEXT("DSR-50: one-shot torso kill"),ShotsToKill(CrosshairRules::MatchDamage(*Loaded[1],6000.f,CrosshairRules::EHitZone::Body)),1);
+ TestEqual(TEXT("AK-47: three shots even at range"),ShotsToKill(CrosshairRules::MatchDamage(*Loaded[3],6000.f,CrosshairRules::EHitZone::Body)),3);
+ TestEqual(TEXT("Desert Eagle: two shots up close"),ShotsToKill(CrosshairRules::MatchDamage(*Loaded[7],500.f,CrosshairRules::EHitZone::Body)),2);
+ return true;
+}
 #endif

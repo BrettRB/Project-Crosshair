@@ -1,5 +1,6 @@
-﻿"""Author four original centimeter-scale rigid weapons and import through Unreal.
-Set CROSSHAIR_WEAPON_MODELS=Pistol (comma separated) to import only those; reimporting resets material slots.
+﻿"""Author original centimeter-scale rigid weapons (two models per type) and Gunsmith attachment parts, and import them through Unreal.
+Set CROSSHAIR_WEAPON_MODELS=Pistol,DSR50,Attachments (comma separated) to import only those; reimporting resets material slots
+(setup_weapon_variants.py reapplies the finishes).
 No downloaded or third-party artwork. Run with UnrealEditor-Cmd -run=pythonscript.
 Generated OBJ sources are retained in ContentSource/Weapons for editing/reimport.
 """
@@ -186,19 +187,12 @@ def sniper():
     m.tube((0,5,6),(0,5,4),.55,1,.75)
     m.screws(-5,5); m.screws(24,5)
     m.rail(-9,15,10)
-    for x in [-4,10]:
-        m.box((x,0,11.5),(2,3.5,2.5),1)
-        m.ring(x,0,15,1.65,.25,1.4)
-    m.tube((-14,0,15),(15,0,15),1.4,1)
-    m.tube((15,0,15),(23,0,15),1.4,1,2.5)
-    m.ring(23,0,15,2.65,.3,1.1)
-    m.tube((23.1,0,15),(23.2,0,15),2.3,3)
-    m.tube((-14,0,15),(-19,0,15),1.4,1,1.9)
-    m.tube((-19.15,0,15),(-19.1,0,15),1.65,3)
-    m.ring(-19,0,15,2,.35,1.2)
-    for x in [-17,-15,18,20]: m.ring(x,0,15,1.85 if x<0 else 2.25,.12,.3,2)
-    m.tube((2,0,16),(2,0,18),1.05,1)
-    m.tube((2,1,15),(2,3,15),1,1)
+    # The scope is a Gunsmith part (SM_Att_Scope on the rail). Low iron sights for when it is swapped off:
+    # rear aperture on the rail and a front post near the muzzle, sight line at z=12.3.
+    m.box((-7,0,10.9),(1.6,2.2,1.0),1)
+    m.ring(-7,0,12.3,.7,.16,.35)
+    m.box((66,0,9.6),(1,1.6,2.2),1)
+    m.box((66,0,11.6),(.35,.2,1.4),1,.03)
     for i in range(10): m.box((26+i*.65,2.68,5),( .25,.12,.8),2,.025)
     # Tactical precision-rifle fittings: cheek-rest hardware, bipod and muzzle brake.
     for y in [-1.7,1.7]:
@@ -229,12 +223,208 @@ def pistol():
     m.screws(-3,2.6)
     return m
 
+
+# Second model of each weapon type. Original shapes built from the same primitives; sight lines are noted
+# because the Gunsmith centres them (IronSightHeight in setup_weapon_variants.py).
+
+def bullpup_sniper():
+    """DSR-50: bullpup precision rifle, magazine behind the grip, long fluted barrel and a large brake. Irons at z=12.6."""
+    m=Model(); m.grip()
+    m.profile([(-34,-4),(-30,-4),(-26,2),(-6,2),(-2,4),(20,4),(22,6),(22,10),(-30,10),(-34,8)],4.4,0,.22)
+    m.profile([(-36,-5),(-34,-5),(-34,9),(-36,9)],4.8,2,.18)
+    m.box((-28,0,11),(7,3,1.4),2,.2)
+    m.profile([(-16,2),(-9,2),(-9,-6),(-16,-6)],3.2,1,.14)
+    m.box((-12.5,0,-6.3),(7.4,3.4,.6),2,.1)
+    m.tube((20,0,8),(70,0,8),1.15,1,.85)
+    for i in range(6): m.box((26+i*5,0,9.05),(3.2,.5,.12),2,.04)
+    m.tube((68,0,8),(73,0,8),1.5,1)
+    m.ring(70.5,0,8,1.65,.55,4.5)
+    for x in [69.5,71.5]:
+        for y in [-1.6,1.6]: m.box((x,y,8),(.7,.15,.7),2,.08)
+    m.rail(-26,18,10.3)
+    m.tube((-20,2.2,7),(-20,4.4,6),.4,1)
+    m.tube((-20,4.4,6),(-20,4.4,4.5),.6,1,.8)
+    for y in [-1.6,1.6]: m.tube((24,y,4.2),(44,y,3.2),.4,1,segments=24)
+    m.screws(-22,5); m.screws(10,6)
+    m.box((-24,0,11.4),(1.6,2.2,1.0),1)
+    m.ring(-24,0,12.6,.7,.16,.35)
+    m.box((64,0,9.7),(1,1.6,2.4),1)
+    m.box((64,0,11.9),(.35,.2,1.4),1,.03)
+    return m
+
+
+def kalashnikov():
+    """AK-47: stamped receiver, wooden furniture (painted slot, so camos apply), curved magazine. Irons at z=12.0."""
+    m=Model(); m.grip()
+    m.profile([(-6,2),(16,2),(18,4),(18,9),(-6,9.5),(-7,6)],3.6,1,.16)
+    m.tube((-6,0,8.6),(15,0,8.6),1.75,1,1.6)
+    m.profile([(18,4),(34,4.6),(36,6),(36,9),(18,9.5)],4.0,0,.3)
+    m.tube((18,0,10.4),(36,0,10.4),.95,0,.9)
+    m.tube((36,0,10.4),(40,0,10.4),.55,1)
+    m.tube((36,0,7),(52,0,7),.75,1)
+    m.box((48,0,8.6),(1.6,1.6,3.2),1)
+    m.box((48,0,11.4),(.3,.2,1.2),1,.03)
+    for y in [-.7,.7]: m.box((48,y,11.3),(.6,.15,1.4),1,.04)
+    m.ring(52,0,7,1.0,.35,2.4)
+    m.box((19,0,11.0),(3,2.2,.8),1)
+    for y in [-.6,.6]: m.box((19,y,11.8),(.8,.5,.9),1,.04)
+    m.profile([(9,2),(14,2),(15,-4),(18,-12),(19,-17),(15,-18),(12,-12),(10,-5)],3.0,1,.16)
+    for i in range(4): m.box((12+i*1.2,0,-5-i*2.6),(1.6,3.15,.25),2,.05)
+    m.profile([(-30,-3),(-27,-3),(-6,5),(-6,9),(-10,9.5),(-30,3)],3.2,0,.3)
+    m.profile([(-31,-3.5),(-29.5,-3.5),(-29.5,3.5),(-31,3.5)],3.6,1,.12)
+    m.tube((12,2.1,8),(12,3.6,8),.45,1)
+    m.box((3,2.0,6.5),(8,.15,.8),1,.05)
+    m.rail(-2,10,10.4)
+    m.screws(-3,4); m.screws(14,4)
+    for side in [-1,1]: m.tube((-20,side*1.6,1),(-20,side*2.4,1),.22,1,segments=16)
+    return m
+
+
+def boxy_smg():
+    """UMP45: boxy polymer SMG, straight magazine, folding skeleton stock. Irons at z=13.0."""
+    m=Model(); m.grip()
+    m.profile([(-6,2),(20,2),(22,4),(22,10.5),(-6,10.5),(-7,7)],4.4,0,.2)
+    for i in range(5): m.box((10+i*2,2.23,7),(1.2,.12,2.2),2,.1)
+    m.rail(-4,16,10.8)
+    m.tube((22,0,7.5),(28,0,7.5),.8,1)
+    m.ring(28,0,7.5,1.1,.35,2)
+    m.profile([(9,2),(15,2),(16,-4),(18,-13),(13,-13),(11,-4)],3.0,1,.16)
+    m.box((15.5,0,-13.3),(5.4,3.3,.6),2,.12)
+    m.tube((-6,0,8),(-24,0,8),.6,0)
+    m.tube((-6,0,3),(-24,0,1),.6,0)
+    m.profile([(-27,-1),(-24,-1),(-24,10),(-27,10)],3.6,2,.2)
+    m.box((14,2.5,9),(3,.4,.8),1,.05)
+    m.box((-3,0,11.8),(1.6,2.2,1.2),1)
+    m.ring(-3,0,13.0,.7,.16,.35)
+    m.box((19,0,12.0),(1.2,2.0,1.6),1)
+    m.box((19,0,12.8),(.3,.2,.8),1,.03)
+    m.screws(-2,4); m.screws(17,4)
+    return m
+
+
+def magnum_pistol():
+    """Desert Eagle: heavy slide with a full-length top groove and a large trigger guard. Sights at z=11.2."""
+    m=Model(); m.grip()
+    m.profile([(-7,3.5),(18,3.5),(19,4.5),(19,9),(18,9.8),(-6,9.8),(-7,8.5)],3.2,0,.18)
+    m.profile([(-5,2),(16,2),(17,3.6),(-6,3.6)],2.8,0,.14)
+    for side in [-1,1]:
+        for i in range(6): m.box((-5+i*.75,side*1.62,6.8),(.3,.14,3.6),2,.03)
+    m.box((6,0,10.0),(22,1.2,.4),1,.05)
+    m.tube((16,0,6.5),(19.3,0,6.5),.6,1)
+    m.ring(19.2,0,6.5,.9,.35,.6)
+    m.box((-7.5,0,8.5),(1.2,1.1,1.8),1,.08)
+    for y in [-.6,.6]: m.box((-5,y,10.6),(1.2,.7,1.2),1,.05)
+    m.box((17,0,10.5),(.8,.5,1.4),1,.05)
+    m.box((-1.5,0,-10.3),(4,3.2,.7),2,.1)
+    m.screws(-3,2.6); m.screws(12,2.8)
+    return m
+
+
+# Gunsmith parts. Each is modelled in its mount's space: X forward, Z up, origin on the mount point
+# (rail top, muzzle face, fore-end underside, magazine well, stock butt). Sight lines: scope 4.5, red dot 3.4.
+
+def part_scope():
+    m=Model()
+    for x in [-7,7]:
+        m.box((x,0,1.0),(2,3.5,2.0),1)
+        m.ring(x,0,4.5,1.65,.25,1.4)
+    m.tube((-17,0,4.5),(12,0,4.5),1.4,1)
+    m.tube((12,0,4.5),(20,0,4.5),1.4,1,2.5)
+    m.ring(20,0,4.5,2.65,.3,1.1)
+    m.tube((20.1,0,4.5),(20.2,0,4.5),2.3,3)
+    m.tube((-17,0,4.5),(-22,0,4.5),1.4,1,1.9)
+    m.tube((-22.15,0,4.5),(-22.1,0,4.5),1.65,3)
+    m.ring(-22,0,4.5,2,.35,1.2)
+    for x in [-20,-18,15,17]: m.ring(x,0,4.5,1.85 if x<0 else 2.25,.12,.3,2)
+    m.tube((-1,0,5.5),(-1,0,7.5),1.05,1)
+    m.tube((-1,1,4.5),(-1,3,4.5),1,1)
+    return m
+
+def part_red_dot():
+    m=Model()
+    m.box((0,0,.4),(5,2.6,.8),1)
+    for y in [-1.25,1.25]: m.box((.6,y,2.6),(2.4,.4,3.6),1,.06)
+    m.box((.6,0,4.5),(2.4,2.9,.5),1,.06)
+    # Open window: the HUD draws the dot, so nothing blocks the view through the sight.
+    for z in [.95,4.15]: m.box((1.2,0,z),(.3,2.3,.25),3,.02)
+    m.box((-1.6,0,1.5),(1.2,1.2,1.4),2,.1)
+    m.tube((-.6,1.4,1.6),(-.6,1.9,1.6),.45,1,segments=16)
+    return m
+
+def part_suppressor():
+    m=Model()
+    m.tube((-.5,0,0),(16,0,0),1.7,1)
+    m.ring(16,0,0,1.75,.5,.8)
+    for x in [3,13]: m.ring(x,0,0,1.8,.15,.4,2)
+    return m
+
+def part_muzzle_brake():
+    m=Model()
+    m.tube((-.3,0,0),(4.5,0,0),1.3,1)
+    m.ring(4.5,0,0,1.35,.5,.8)
+    for x in [1.2,2.6]:
+        for y in [-1.3,1.3]: m.box((x,y,0),(.7,.12,.8),2,.06)
+    return m
+
+def part_long_barrel():
+    m=Model()
+    m.tube((-.3,0,0),(8,0,0),.85,1,.8)
+    m.ring(8,0,0,1.05,.3,1.2)
+    return m
+
+def part_extended_mag():
+    m=Model()
+    m.profile([(-3.3,.5),(3.3,.5),(4.3,-10),(6.3,-19),(1,-21.5),(-2.2,-11)],3.4,1,.16)
+    m.box((3.8,0,-21.2),(6.2,3.8,.8),2,.12)
+    for i in range(3): m.box((1+i*1.1,0,-6-i*4),(2.4,3.55,.25),2,.05)
+    return m
+
+def part_dual_mag():
+    m=Model()
+    for y in [0,3.7]:
+        m.profile([(-3.1,.5),(3.1,.5),(3.8,-6),(5.4,-14),(.6,-15.5),(-2.1,-7)],3.2,1,.16,y)
+        m.box((3,y,-15.3),(5.4,3.5,.7),2,.12)
+    for z in [-4,-9]: m.box((.8+(-z)*.12,1.85,z),(5.4,7.4,1.3),2,.25)
+    return m
+
+def part_foregrip():
+    m=Model()
+    m.box((0,0,-.5),(4,2.6,1.0),1)
+    m.tube((0,0,-.8),(.6,0,-8.5),1.25,2,1.15)
+    for i in range(4):
+        for y in [-1.22,1.22]: m.box((.15+i*.15,y,-2.5-i*1.5),(1.6,.12,.35),2,.04)
+    m.tube((.6,0,-8.5),(.62,0,-8.9),1.3,1)
+    return m
+
+def part_laser():
+    m=Model()
+    m.box((0,0,-.4),(3.6,2.2,.8),1)
+    m.box((.4,0,-1.9),(5.2,2.4,2.4),1,.2)
+    m.tube((3,.5,-1.9),(3.2,.5,-1.9),.45,3,segments=16)
+    m.tube((3,-.6,-1.9),(3.2,-.6,-1.9),.3,3,segments=16)
+    m.box((-1.4,1.25,-1.9),(1.2,.3,.8),2,.08)
+    return m
+
+def part_light_stock():
+    m=Model()
+    for y in [-1.1,1.1]: m.tube((.5,y,1.5),(-6,y,1.5),.35,1,segments=16)
+    m.tube((.5,0,-2.5),(-6,0,-1.5),.35,1,segments=16)
+    m.box((-6.3,0,.5),(.9,3.2,10),2,.2)
+    return m
+
+def part_heavy_stock():
+    m=Model()
+    m.box((-1.2,0,0),(2.6,5,11.5),2,.4)
+    m.box((5,0,6.2),(10,3.2,2.4),2,.5)
+    for y in [-1.65,1.65]: m.tube((5,y,5),(5,y,7.2),.25,1,segments=16)
+    return m
+
 source=ROOT/'ContentSource'/'Weapons'; source.mkdir(parents=True,exist_ok=True)
 (source/'Crosshair.mtl').write_text('\n'.join('newmtl '+n+'\nKd .1 .1 .1\n' for n in ['Paint','Metal','Rubber','Glass']))
 tools=ue.AssetToolsHelpers.get_asset_tools(); assets=ue.EditorAssetLibrary
 only=[n for n in os.environ.get('CROSSHAIR_WEAPON_MODELS','').split(',') if n]
-for name,model in [('AR',automatic()),('SMG',automatic(True)),('Sniper',sniper()),('Pistol',pistol())]:
-    if only and name not in only: continue
+
+def import_model(name,model,folder):
     obj=source/('SM_'+name+'.obj'); model.write(obj)
     options=ue.FbxImportUI(); options.set_editor_property('import_mesh',True)
     options.set_editor_property('import_materials',False); options.set_editor_property('import_textures',False)
@@ -243,20 +433,26 @@ for name,model in [('AR',automatic()),('SMG',automatic(True)),('Sniper',sniper()
     data=options.get_editor_property('static_mesh_import_data'); data.set_editor_property('combine_meshes',True)
     data.set_editor_property('auto_generate_collision',False)
     data.set_editor_property('normal_import_method',ue.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS)
-    task=ue.AssetImportTask(); task.set_editor_property('filename',str(obj)); task.set_editor_property('destination_path',DEST)
+    task=ue.AssetImportTask(); task.set_editor_property('filename',str(obj)); task.set_editor_property('destination_path',folder)
     task.set_editor_property('destination_name','SM_'+name); task.set_editor_property('automated',True)
     task.set_editor_property('replace_existing',True); task.set_editor_property('save',True); task.set_editor_property('options',options)
     tools.import_asset_tasks([task])
-    mesh=assets.load_asset(DEST+'/SM_'+name)
+    mesh=assets.load_asset(folder+'/SM_'+name)
     if not mesh: raise RuntimeError('Model import failed: '+name)
+    for i,slot in enumerate(mesh.get_editor_property('static_materials')): ue.log(name+' slot '+str(i)+' = '+str(slot.get_editor_property('material_slot_name')))
+    return mesh
+
+# The first model of each type. Its definition asset (DA_<name>) is created here; setup_weapon_variants.py tunes it.
+for name,model in [('AR',automatic()),('SMG',automatic(True)),('Sniper',sniper()),('Pistol',pistol())]:
+    if only and name not in only: continue
+    mesh=import_model(name,model,DEST)
     slots=mesh.get_editor_property('static_materials')
     if len(slots)<3: raise RuntimeError('Expected paint/metal/rubber slots: '+str(slots))
-    for i,slot in enumerate(slots): ue.log(name+' slot '+str(i)+' = '+str(slot.get_editor_property('material_slot_name')))
     path='/Game/Crosshair/Weapons/DA_'+name
     if not assets.does_asset_exist(path) and not assets.duplicate_asset('/Game/Crosshair/Weapons/DA_SMG',path): raise RuntimeError('Could not create '+path)
     definition=assets.load_asset(path)
     definition.set_editor_property('presentation_mesh',mesh); definition.set_editor_property('use_prototype_geometry',False)
-    definition.set_editor_property('display_name',{'AR':'Assault Rifle','SMG':'Submachine Gun','Sniper':'Bolt-Action Sniper','Pistol':'Pistol'}[name])
+    definition.set_editor_property('display_name',{'AR':'M4A1','SMG':'MP5','Sniper':'Intervention','Pistol':'M9'}[name])
     definition.set_editor_property('hip_offset',ue.Vector(38,13,-18) if name=='Pistol' else ue.Vector(48,12,-19))
     definition.set_editor_property('aim_offset',ue.Vector(30,0,-8.9) if name=='Pistol' else ue.Vector(35,0,-15 if name=='Sniper' else -12.8))
     if name=='Pistol':
@@ -275,4 +471,17 @@ for name,model in [('AR',automatic()),('SMG',automatic(True)),('Sniper',sniper()
             loadout.append(definition); cdo.set_editor_property('default_loadout',loadout)
         if not assets.save_loaded_asset(character,False): raise RuntimeError('Could not save the character')
         ue.log('CROSSHAIR_PISTOL_LOADOUT '+str([w.get_name() for w in cdo.get_editor_property('default_loadout')]))
+
+# Second model of each type; their definitions are made by setup_weapon_variants.py.
+for name,model in [('DSR50',bullpup_sniper()),('AK47',kalashnikov()),('UMP45',boxy_smg()),('DesertEagle',magnum_pistol())]:
+    if only and name not in only: continue
+    import_model(name,model,DEST)
+
+# Gunsmith parts (CrosshairWeaponCatalog::PartMesh loads them by these names).
+PARTS='/Game/Crosshair/Weapons/Attachments'
+for name,model in [('Scope',part_scope()),('RedDot',part_red_dot()),('Suppressor',part_suppressor()),('MuzzleBrake',part_muzzle_brake()),
+                   ('LongBarrel',part_long_barrel()),('ExtendedMag',part_extended_mag()),('DualMag',part_dual_mag()),('Foregrip',part_foregrip()),
+                   ('Laser',part_laser()),('LightStock',part_light_stock()),('HeavyStock',part_heavy_stock())]:
+    if only and 'Att_'+name not in only and 'Attachments' not in only: continue
+    import_model('Att_'+name,model,PARTS)
 ue.log('CROSSHAIR_AUTHORED_MODELS_OK')

@@ -107,7 +107,7 @@ void UCrosshairFrontendTest::Tick(float Delta)
   Key(EKeys::Escape,IE_Pressed);
   if (!Check(PC->bHomeScreen && !PC->bExitPrompt,TEXT("Esc from a page goes back to the main menu"))) return;
   PC->ActivateMenuRow(PC->HubCustomizeRow);
-  if (!Check(PC->MenuTab==6 && PC->GetTabGroup()==TArray<int32>({6,5}),TEXT("Customize holds Classes and Camos"))) return;
+  if (!Check(PC->MenuTab==6 && PC->GetTabGroup()==TArray<int32>({6,PC->GunsmithTab,5}),TEXT("Customize holds Classes, Gunsmith and Camos"))) return;
   Key(EKeys::Escape,IE_Pressed);
   PC->ActivateMenuRow(PC->HubPlayRow);
   if (!Check(PC->MenuTab==0 && PC->GetTabGroup()==TArray<int32>({0,8,10,9,7,4}),TEXT("Play holds every game mode, maps and replays"))) return;
@@ -139,10 +139,94 @@ void UCrosshairFrontendTest::Tick(float Delta)
   if (Elapsed<.3) return;
   PC->ActivateMenuRow(1); if (!Check(PC->MenuTab==6 && !PC->bHomeScreen,TEXT("Home opens class creator"))) return;
   PC->EditingClass=2; auto& C=S.Classes[2]; C.Primary=2; C.Secondary=3; C.Lethal=ECrosshairLethalType::Tomahawk;
-  PC->ActivateMenuRow(PC->GetClassRow()+4);
+  PC->ActivateMenuRow(PC->GetClassRow()+PC->ClassEquipOffset);
   if (!Check(S.ActiveClass==2 && P->Inventory->PrimaryIndex==2 && P->Inventory->SecondaryIndex==3 && P->Lethals->Selected==ECrosshairLethalType::Tomahawk,TEXT("Class equips primary, secondary and lethal"))) return;
   if (auto* Saved=Cast<UCrosshairSaveGame>(UGameplayStatics::LoadGameFromSlot(TEXT("CrosshairSmoke_v1"),0))) { if (!Check(Saved->Settings.ActiveClass==2 && Saved->Settings.Classes[2].Primary==2,TEXT("Classes persist on disk"))) return; } else { Check(false,TEXT("Class save missing")); return; }
-  Capture(TEXT("FrontendClasses.png")); Next(2); return;
+  Capture(TEXT("FrontendClasses.png")); Next(60); return;
+ }
+ case 60:
+ {
+  // Gunsmith: a DSR-50 with iron sights, a suppressor and an extended mag; a fourth attachment is refused.
+  if (Elapsed<.3) return;
+  PC->EditingClass=3; auto& G=S.Classes[3]; G=FCrosshairClass(); G.Name=TEXT("Gunsmith test"); G.Primary=0; G.Secondary=3; G.SecondaryVariant=1;
+  PC->AdjustMenuRow(PC->GetClassRow()+1,1);
+  if (!Check(G.Primary==0 && G.PrimaryVariant==1 && PC->GetMenuRows()[PC->GetClassRow()+1]==TEXT("Primary: DSR-50") && PC->GetMenuRows()[PC->GetClassRow()+2]==TEXT("Secondary: Desert Eagle"),TEXT("Class rows step through weapon models (Intervention -> DSR-50)"))) return;
+  PC->ActivateMenuRow(PC->GetClassRow()+PC->ClassAttachmentsOffset);
+  if (!Check(PC->MenuTab==PC->GunsmithTab && PC->GunsmithSlot==0 && PC->GetGunsmithWeapon() && PC->GetGunsmithWeapon()->GetName()==TEXT("DA_DSR50"),TEXT("Primary attachments opens the Gunsmith on the DSR-50"))) return;
+  const int32 Gs=PC->GetGunsmithRow();
+  PC->AdjustMenuRow(Gs+1,1); PC->AdjustMenuRow(Gs+2,1); PC->AdjustMenuRow(Gs+4,1);
+  if (!Check(G.PrimaryAttachments.Optic==CrosshairAttachmentRules::IronSights && G.PrimaryAttachments.Muzzle==1 && G.PrimaryAttachments.Magazine==1
+   && PC->GetMenuRows()[Gs+1]==TEXT("Optic: Iron sights"),TEXT("Gunsmith fits iron sights, a suppressor and an extended mag"))) return;
+  PC->AdjustMenuRow(Gs+6,1);
+  if (!Check(G.PrimaryAttachments.Stock==0 && PC->Notice.Contains(TEXT("Only 3")),TEXT("A fourth attachment is refused with a message"))) return;
+  const auto* Preview=PC->GetGunsmithPreview();
+  if (!Check(Preview && Preview->MagazineSize==6 && Preview->AimStyle==ECrosshairAimStyle::IronSights,TEXT("Gunsmith stats panel shows the built weapon"))) return;
+  Capture(TEXT("FrontendGunsmith.png")); Next(61); return;
+ }
+ case 61:
+ {
+  if (Elapsed<.3) return;
+  Key(EKeys::Escape,IE_Pressed);
+  if (!Check(PC->MenuTab==6 && PC->MenuSelection==PC->GetClassRow()+PC->ClassAttachmentsOffset,TEXT("Esc returns from the Gunsmith to the class"))) return;
+  PC->ActivateMenuRow(PC->GetClassRow()+PC->ClassEquipOffset);
+  const ACrosshairWeapon* Gun=P->Inventory->GetCurrent();
+  if (!Check(Gun && Gun->BaseDefinition && Gun->BaseDefinition->GetName()==TEXT("DA_DSR50") && Gun->Definition && Gun->Definition->AimStyle==ECrosshairAimStyle::IronSights
+   && Gun->Definition->MagazineSize==6 && Gun->Definition->bSuppressed && Gun->Ammo==6,TEXT("The equipped DSR-50 carries its attachments"))) return;
+  int32 Parts=0; for (const UStaticMeshComponent* Part:Gun->AttachmentParts) Parts+=Part->GetStaticMesh()!=nullptr;
+  if (!Check(Parts==2,TEXT("Suppressor and extended mag are on the model, and no scope"))) return;
+  if (!Check(FMath::IsNearlyEqual(P->GetWeaponMoveSpeedMultiplier(),.95f,.001f),TEXT("The DSR-50 sets movement speed"))) return;
+  const ACrosshairWeapon* Side=P->Inventory->Weapons.IsValidIndex(3) ? P->Inventory->Weapons[3].Get() : nullptr;
+  if (!Check(Side && Side->BaseDefinition && Side->BaseDefinition->GetName()==TEXT("DA_DesertEagle") && Side->Definition->MagazineSize==7,TEXT("The secondary is the Desert Eagle"))) return;
+  if (auto* Saved=Cast<UCrosshairSaveGame>(UGameplayStatics::LoadGameFromSlot(TEXT("CrosshairSmoke_v1"),0))) { if (!Check(Saved->Settings.Classes[3].PrimaryVariant==1 && Saved->Settings.Classes[3].PrimaryAttachments.Muzzle==1,TEXT("Models and attachments persist on disk"))) return; } else { Check(false,TEXT("Class save missing")); return; }
+  // Back to the class the rest of this test expects (SMG + pistol, tomahawk).
+  PC->EditingClass=2; PC->ActivateMenuRow(PC->GetClassRow()+PC->ClassEquipOffset);
+  if (!Check(S.ActiveClass==2 && P->Inventory->PrimaryIndex==2 && P->Inventory->GetCurrent()->BaseDefinition->GetName()==TEXT("DA_SMG"),TEXT("Re-equipping the earlier class restores its weapons"))) return;
+  GalleryShot=0; bGalleryReady=false; Next(62); return;
+ }
+ case 62:
+ {
+  // Weapon gallery: every model with three Gunsmith parts, at the hip and aimed (screenshots in visual runs).
+  const int32 Model=GalleryShot/2; const bool bAimed=GalleryShot%2==1;
+  if (Model>=8)
+  {
+   P->SetBotInput(false,false); S.ActiveClass=2; P->Inventory->ApplyClass();
+   if (!Check(P->Inventory->GetCurrent()->BaseDefinition->GetName()==TEXT("DA_SMG"),TEXT("The gallery hands back the earlier class"))) return;
+   Next(2); return;
+  }
+  if (!bGalleryReady)
+  {
+   if (!bAimed)
+   {
+    if (PC->bMenuOpen) PC->StartPlaying();   // closes the menu (from Home, Esc would only return to it)
+    FCrosshairClass G; const int32 Type=Model/2;
+    G.Primary=Type==CrosshairLoadoutRules::Pistol ? CrosshairLoadoutRules::Sniper : Type; G.PrimaryVariant=Type==CrosshairLoadoutRules::Pistol ? 0 : Model%2;
+    G.Secondary=CrosshairLoadoutRules::Pistol; G.SecondaryVariant=Type==CrosshairLoadoutRules::Pistol ? Model%2 : 0;
+    FCrosshairAttachments A;
+    switch (Model)
+    {
+    case 0: A.Muzzle=1; A.Underbarrel=1; A.Magazine=1; break;           // Intervention: (standard scope) suppressor, foregrip, extended mag
+    case 1: A.Optic=2; A.Magazine=1; A.Stock=2; break;                  // DSR-50: red dot, extended mag, heavy stock
+    case 2: A.Optic=3; A.Muzzle=1; A.Underbarrel=1; break;              // M4A1: full scope, suppressor, foregrip
+    case 3: A.Optic=2; A.Muzzle=2; A.Magazine=2; break;                 // AK-47: red dot, muzzle brake, dual mags
+    case 4: A.Muzzle=1; A.Underbarrel=2; A.Stock=1; break;              // MP5: suppressor, laser, light stock
+    case 5: A.Optic=2; A.Magazine=1; A.Underbarrel=1; break;            // UMP45: red dot, extended mag, foregrip
+    case 6: A.Muzzle=1; A.Magazine=1; A.Underbarrel=2; break;           // M9: suppressor, extended mag, laser
+    default: A.Optic=2; A.Barrel=1; A.Muzzle=2; break;                  // Desert Eagle: red dot, long barrel, muzzle brake
+    }
+    (Type==CrosshairLoadoutRules::Pistol ? G.SecondaryAttachments : G.PrimaryAttachments)=A;
+    P->Inventory->ApplyLoadout(G);
+    if (Type==CrosshairLoadoutRules::Pistol) P->Inventory->EquipSlot(1);
+    const ACrosshairWeapon* Gun=P->Inventory->GetCurrent();
+    if (!Check(Gun && Gun->Definition && CrosshairAttachmentRules::CountChanged(Gun->Attachments)==3,*FString::Printf(TEXT("Gallery model %d keeps three attachments"),Model))) return;
+    int32 Shown=0; for (const UStaticMeshComponent* Part:Gun->AttachmentParts) Shown+=Part->GetStaticMesh()!=nullptr;
+    if (!Check(Shown==CrosshairWeaponCatalog::Placements(*Gun->Definition).Num() && Shown>=2,*FString::Printf(TEXT("Gallery model %d (%s) shows its parts"),Model,*Gun->Definition->DisplayName.ToString()))) return;
+   }
+   P->SetBotInput(bAimed,false); bGalleryReady=true; Next(62); return;
+  }
+  if (Elapsed<1.0) return;
+  const ACrosshairWeapon* Gun=P->Inventory->GetCurrent();
+  Capture(*FString::Printf(TEXT("Gunsmith_%d_%s_%s.png"),Model,Gun && Gun->Definition ? *Gun->Definition->DisplayName.ToString().Replace(TEXT(" "),TEXT("")) : TEXT("Weapon"),bAimed ? TEXT("Aimed") : TEXT("Hip")));
+  ++GalleryShot; bGalleryReady=false; Next(62); return;
  }
  case 2:
   if (Elapsed<.3) return;
@@ -178,11 +262,12 @@ void UCrosshairFrontendTest::Tick(float Delta)
   Key(EKeys::Gamepad_LeftThumbstick,IE_Pressed); Key(EKeys::Gamepad_LeftThumbstick,IE_Released); Next(14); return;
  case 14:
   if (Elapsed<.45) return; // sprint builds up over SprintBuildSeconds
-  if (!Check(P->GetCharacterMovement()->MaxWalkSpeed==P->SprintSpeed,TEXT("Controller click-and-release latches sprint while moving"))) return;
+  // Full sprint speed, scaled by the weapon in hand (each model has its own movement speed).
+  if (!Check(FMath::IsNearlyEqual(P->GetCharacterMovement()->MaxWalkSpeed,P->SprintSpeed*P->GetWeaponMoveSpeedMultiplier(),.01f),TEXT("Controller click-and-release latches sprint while moving"))) return;
   PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Gamepad_LeftY,IE_Axis,0.f)); Next(15); return;
  case 15:
   if (Elapsed<.2) return;
-  if (!Check(P->GetCharacterMovement()->MaxWalkSpeed==P->WalkSpeed,TEXT("Stopping stick movement ends latched sprint"))) return;
+  if (!Check(FMath::IsNearlyEqual(P->GetCharacterMovement()->MaxWalkSpeed,P->WalkSpeed*P->GetWeaponMoveSpeedMultiplier(),.01f),TEXT("Stopping stick movement ends latched sprint"))) return;
   PC->ToggleMenu(); PC->SetMenuTab(1); PC->ActivateMenuRow(PC->GetSandboxRow()); PC->ToggleMenu(); P->Placement->Toggle();
   if (!Check(S.bSandboxTargets && P->Placement->bPlacing,TEXT("Settings enables controller-compatible sandbox placement"))) return;
   P->Placement->Toggle();

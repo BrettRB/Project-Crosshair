@@ -4,6 +4,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/HUD.h"
+#include "CrosshairData.h"
 #include "CrosshairGame.generated.h"
 
 /** Practice-only rules. Template game modes and maps stay independent. */
@@ -58,9 +59,13 @@ public:
 	int32 GetLethalRow() const;
 	int32 GetSkinCount() const;
  int32 GetClassRow() const { return GetLethalRow()+1; }
- int32 GetSandboxRow() const { return GetClassRow()+5; }
- int32 GetHomeRow() const { return GetClassRow()+6; }
- int32 GetImportRow() const { return GetClassRow()+7; }
+ /** Class rows from GetClassRow(): class, primary, secondary, lethal, primary attachments, secondary attachments, equip. */
+ static constexpr int32 ClassRowCount=7;
+ static constexpr int32 ClassAttachmentsOffset=4;
+ static constexpr int32 ClassEquipOffset=6;
+ int32 GetSandboxRow() const { return GetClassRow()+ClassRowCount; }
+ int32 GetHomeRow() const { return GetSandboxRow()+1; }
+ int32 GetImportRow() const { return GetSandboxRow()+2; }
  int32 GetBotMatchRow() const { return GetImportRow()+1; }
  /** Match rows from GetBotMatchRow(): difficulty, players, score, time, mode, map, start, host, find, then joinable LAN results. */
  static constexpr int32 MatchRowCount = 13;
@@ -74,6 +79,18 @@ public:
  /** Online rows from GetOnlineRow(): host, friend's code, join. The rest of the page reuses the LAN setup rows. */
  int32 GetOnlineRow() const { return GetLanRow()+LanRowCount; }
  static constexpr int32 OnlineRowCount = 3;
+ /** Gunsmith rows from GetGunsmithRow(): which weapon (primary / secondary), the six attachment slots, reset. */
+ int32 GetGunsmithRow() const { return GetOnlineRow()+OnlineRowCount; }
+ static constexpr int32 GunsmithRowCount = 8;
+ static constexpr int32 GunsmithTab = 11;
+ /** 0 edits the class primary in the Gunsmith, 1 the secondary. */
+ int32 GunsmithSlot=0;
+ /** The class weapon open in the Gunsmith, its parts, and the weapon as they make it (cached for the stats panel). */
+ UCrosshairWeaponDefinition* GetGunsmithWeapon() const;
+ FCrosshairAttachments GetGunsmithAttachments() const;
+ const UCrosshairWeaponDefinition* GetGunsmithPreview() const;
+ /** A weapon model's name, e.g. \"DSR-50\", from its type and model index. */
+ FString GetModelName(int32 Type,int32 Variant) const;
  bool bEditingCode=false;
  /** Typing a username on the LAN tab (Enter starts and finishes). */
  bool bEditingName=false;
@@ -125,7 +142,7 @@ public:
 	void ActivateMenuRow(int32 Row);
 	void AdjustMenuRow(int32 Row, int32 Direction);
 	int32 MenuTab = 0;
-	static constexpr int32 MenuTabCount = 11;
+	static constexpr int32 MenuTabCount = 12;
 	/** One-line explanation of a menu row, shown under the list. */
 	FString GetRowHelp(int32 Row) const;
 	/** Tabs whose practice tools are unavailable during a match. */
@@ -146,6 +163,9 @@ private:
 		void EditCodeKey(const FKey& Key);
 	void ActivateSelection();
 	int32 MapChoice = 0;
+	UPROPERTY(Transient) mutable TObjectPtr<UCrosshairWeaponDefinition> GunsmithPreview;
+	/** Shows a Gunsmith message (attachment limit) under the rows for a few seconds. */
+	void GunsmithNotice(const FString& Text);
 };
 
 /** Small native prototype HUD: packaged-build feedback without debug drawing. */

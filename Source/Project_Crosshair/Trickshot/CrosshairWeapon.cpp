@@ -20,6 +20,7 @@
 #include "Net/UnrealNetwork.h"
 #include "DrawDebugHelpers.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "GameFramework/PlayerController.h"
 
 ACrosshairWeapon::ACrosshairWeapon()
 {
@@ -47,6 +48,113 @@ ACrosshairWeapon::ACrosshairWeapon()
 		Detail->SetCastShadow(false);
 		Details.Add(Detail);
 	}
+	for (int32 i = 0; i < int32(ECrosshairWeaponPart::Count); ++i)
+	{
+		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("AttachmentPart%d"), i));
+		Part->SetupAttachment(PresentationMesh);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCastShadow(false);
+		Part->SetVisibility(false);
+		AttachmentParts.Add(Part);
+	}
+}
+
+namespace CrosshairWeaponCatalog
+{
+	namespace
+	{
+		const ACrosshairCharacter* Source(const UObject* Context)
+		{
+			if (const auto* Pawn = Cast<ACrosshairCharacter>(Context)) return Pawn;
+			if (const auto* PC = Cast<APlayerController>(Context)) if (const auto* Pawn = Cast<ACrosshairCharacter>(PC->GetPawn())) return Pawn;
+			if (const auto* Component = Cast<UActorComponent>(Context)) if (const auto* Pawn = Cast<ACrosshairCharacter>(Component->GetOwner())) return Pawn;
+			// No soldier (lobby, killcam, main menu before spawning): the practice soldier Blueprint's defaults.
+			static TWeakObjectPtr<UClass> Practice;
+			if (!Practice.IsValid()) Practice = LoadClass<ACrosshairCharacter>(nullptr, TEXT("/Game/Crosshair/Player/BP_PracticeCharacter.BP_PracticeCharacter_C"));
+			return Practice.IsValid() ? Practice->GetDefaultObject<ACrosshairCharacter>() : nullptr;
+		}
+		UCrosshairWeaponDefinition* FindIn(const TArray<TObjectPtr<UCrosshairWeaponDefinition>>& Loadout, const TArray<TObjectPtr<UCrosshairWeaponDefinition>>& Variants, int32 Type, int32 Variant)
+		{
+			if (!Loadout.IsValidIndex(Type)) return nullptr;
+			if (Variant <= 0) return Loadout[Type];
+			int32 Seen = 0;
+			for (UCrosshairWeaponDefinition* Other : Variants)
+				if (Other && Other->Category == Type && ++Seen == Variant) return Other;
+			return Loadout[Type];
+		}
+		int32 CountIn(const TArray<TObjectPtr<UCrosshairWeaponDefinition>>& Loadout, const TArray<TObjectPtr<UCrosshairWeaponDefinition>>& Variants, int32 Type)
+		{
+			if (!Loadout.IsValidIndex(Type)) return 1;
+			int32 Count = 1;
+			for (const UCrosshairWeaponDefinition* Other : Variants) Count += Other && Other->Category == Type;
+			return Count;
+		}
+	}
+	UCrosshairWeaponDefinition* Find(const UObject* Context, int32 Type, int32 Variant)
+	{
+		const ACrosshairCharacter* From = Source(Context);
+		return From ? FindIn(From->DefaultLoadout, From->WeaponVariants, Type, Variant) : nullptr;
+	}
+	int32 VariantCount(const UObject* Context, int32 Type)
+	{
+		const ACrosshairCharacter* From = Source(Context);
+		return From ? CountIn(From->DefaultLoadout, From->WeaponVariants, Type) : 1;
+	}
+	TArray<int32> VariantCounts(const UObject* Context)
+	{
+		TArray<int32> Counts;
+		for (int32 Type = 0; Type <= CrosshairLoadoutRules::Pistol; ++Type) Counts.Add(VariantCount(Context, Type));
+		return Counts;
+	}
+	UStaticMesh* PartMesh(ECrosshairWeaponPart Part)
+	{
+		static const TCHAR* Names[] = {TEXT("Scope"), TEXT("RedDot"), TEXT("Suppressor"), TEXT("MuzzleBrake"), TEXT("LongBarrel"), TEXT("ExtendedMag"),
+			TEXT("DualMag"), TEXT("Foregrip"), TEXT("Laser"), TEXT("LightStock"), TEXT("HeavyStock")};
+		static_assert(UE_ARRAY_COUNT(Names) == int32(ECrosshairWeaponPart::Count), "One model per part");
+		// Kept loaded for the session (rooted): parts swap often and are tiny.
+		static UStaticMesh* Loaded[UE_ARRAY_COUNT(Names)] = {};
+		const int32 Index = int32(Part);
+		if (Index < 0 || Index >= int32(ECrosshairWeaponPart::Count)) return nullptr;
+		if (!Loaded[Index])
+			if ((Loaded[Index] = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Crosshair/Weapons/Attachments/SM_Att_%s.SM_Att_%s"), Names[Index], Names[Index])))) Loaded[Index]->AddToRoot();
+		return Loaded[Index];
+	}
+	TArray<FCrosshairPartPlacement> Placements(const UCrosshairWeaponDefinition& W)
+	{
+		using namespace CrosshairAttachmentRules;
+		const FCrosshairAttachments& A = W.AppliedAttachments;
+		const FKind Kind = KindOf(W);
+		TArray<FCrosshairPartPlacement> Parts;
+		auto Add = [&Parts](ECrosshairWeaponPart Part, const FVector& Location, float Scale = 1.f) { Parts.Add({Part, Location, Scale}); };
+		if (W.AimStyle == ECrosshairAimStyle::Scope) Add(ECrosshairWeaponPart::Scope, W.OpticMount);
+		else if (W.AimStyle == ECrosshairAimStyle::RedDot) Add(ECrosshairWeaponPart::RedDot, W.OpticMount);
+		const float Extension = A.Barrel == 1 ? LongBarrelLength : 0.f;
+		if (A.Barrel == 1) Add(ECrosshairWeaponPart::LongBarrel, W.MuzzleMount);
+		if (A.Muzzle == 1) Add(ECrosshairWeaponPart::Suppressor, W.MuzzleMount + FVector(Extension, 0, 0), Kind.bSidearm ? .75f : 1.f);
+		else if (A.Muzzle == 2) Add(ECrosshairWeaponPart::MuzzleBrake, W.MuzzleMount + FVector(Extension, 0, 0), Kind.bSidearm ? .75f : 1.f);
+		if (A.Magazine == 1) Add(ECrosshairWeaponPart::ExtendedMag, W.MagazineMount, W.MagazineScale);
+		else if (A.Magazine == 2) Add(ECrosshairWeaponPart::DualMag, W.MagazineMount, W.MagazineScale);
+		if (A.Underbarrel == 1 && !Kind.bSidearm) Add(ECrosshairWeaponPart::Foregrip, W.UnderbarrelMount);
+		else if (A.Underbarrel == 2) Add(ECrosshairWeaponPart::Laser, W.UnderbarrelMount);
+		if (A.Stock == 1 && !Kind.bSidearm) Add(ECrosshairWeaponPart::LightStock, W.StockMount);
+		else if (A.Stock == 2 && !Kind.bSidearm) Add(ECrosshairWeaponPart::HeavyStock, W.StockMount);
+		return Parts;
+	}
+	UCrosshairWeaponDefinition* Build(UCrosshairWeaponDefinition* Base, const FCrosshairAttachments& Attachments)
+	{
+		if (!Base) return nullptr;
+		static TMap<FString, UCrosshairWeaponDefinition*> Built;
+		const FString Key = FString::Printf(TEXT("%s|%d%d%d%d%d%d"), *Base->GetPathName(), Attachments.Optic, Attachments.Muzzle, Attachments.Barrel,
+			Attachments.Magazine, Attachments.Underbarrel, Attachments.Stock);
+		if (UCrosshairWeaponDefinition* const* Found = Built.Find(Key); Found && IsValid(*Found)) return *Found;
+		// A transient copy: the asset itself stays untouched, so every soldier can carry it with different parts.
+		auto* Weapon = NewObject<UCrosshairWeaponDefinition>(GetTransientPackage(), NAME_None, RF_Transient, Base);
+		Weapon->SourceDefinition = Base;
+		CrosshairAttachmentRules::Apply(*Weapon, Attachments, CrosshairAttachmentRules::KindOf(*Base));
+		Weapon->AddToRoot();
+		Built.Add(Key, Weapon);
+		return Weapon;
+	}
 }
 void ACrosshairWeapon::BeginPlay()
 {
@@ -66,7 +174,8 @@ void ACrosshairWeapon::BeginPlay()
 void ACrosshairWeapon::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-	DOREPLIFETIME(ACrosshairWeapon, Definition);
+	DOREPLIFETIME(ACrosshairWeapon, BaseDefinition);
+	DOREPLIFETIME(ACrosshairWeapon, Attachments);
 	DOREPLIFETIME(ACrosshairWeapon, SkinId);
 	DOREPLIFETIME(ACrosshairWeapon, Ammo);
 	DOREPLIFETIME(ACrosshairWeapon, bReloading);
@@ -79,14 +188,26 @@ void ACrosshairWeapon::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 }
 void ACrosshairWeapon::Initialize(UCrosshairWeaponDefinition* InDefinition)
 {
-	Definition = InDefinition;
-	if (Definition)
-		SkinId = GetGameInstance()->GetSubsystem<UCrosshairReplaySubsystem>()->GetSettings().WeaponSkins.FindRef(Definition->GetFName());
+	Configure(InDefinition, FCrosshairAttachments());
+}
+void ACrosshairWeapon::Configure(UCrosshairWeaponDefinition* InBase, const FCrosshairAttachments& InAttachments)
+{
+	FCrosshairAttachments Legal = InAttachments;
+	if (InBase) CrosshairAttachmentRules::Sanitize(Legal, CrosshairAttachmentRules::KindOf(*InBase));
+	const bool bNewModel = InBase != BaseDefinition;
+	BaseDefinition = InBase;
+	Attachments = Legal;
+	// Each model keeps its own saved camo.
+	if (BaseDefinition && (bNewModel || !Definition))
+		SkinId = GetGameInstance()->GetSubsystem<UCrosshairReplaySubsystem>()->GetSettings().WeaponSkins.FindRef(BaseDefinition->GetFName());
 	OnRep_Definition();
 	ResetWeapon();
+	ForceNetUpdate();
 }
 void ACrosshairWeapon::OnRep_Definition()
 {
+	if (BaseDefinition && (!Definition || Definition->SourceDefinition != BaseDefinition || Definition->AppliedAttachments != Attachments))
+		Definition = CrosshairWeaponCatalog::Build(BaseDefinition, Attachments);
 	if (Definition)
 	{
 		Mesh->SetSkeletalMesh(Definition->Mesh);
@@ -125,7 +246,7 @@ bool ACrosshairWeapon::SetSkin(FName Id)
 	SkinId = Id;
 	OnRep_Skin();
 	auto* Replay = GetGameInstance()->GetSubsystem<UCrosshairReplaySubsystem>();
-	Replay->GetSettings().WeaponSkins.Add(Definition->GetFName(), SkinId);
+	Replay->GetSettings().WeaponSkins.Add((BaseDefinition ? BaseDefinition.Get() : Definition.Get())->GetFName(), SkinId);
 	Replay->SaveSettings();
 	ForceNetUpdate();
 	return true;
@@ -187,6 +308,7 @@ void ACrosshairWeapon::UpdateCarry()
   Mesh->SetVisibility(!Authored);
   for (UStaticMeshComponent* Detail:Details) Detail->SetVisibility(false);
   SetActorHiddenInGame(!bEquipped || P->Health->bDead);
+  UpdateAttachmentParts();
   return;
  }
  if (bHolstered)
@@ -202,6 +324,27 @@ void ACrosshairWeapon::UpdateCarry()
   PresentationMesh->SetOwnerNoSee(false);
  }
  SetActorHiddenInGame(!(bEquipped || bStowing || bHolstered) || (bEquipped && Now<DrawStartedAt) || ((bEquipped || bStowing) && P->Lethals->IsHolding()));
+ UpdateAttachmentParts();
+}
+void ACrosshairWeapon::UpdateAttachmentParts()
+{
+ // Parts ride the presentation model: same visibility, same owner-only hiding (holstered on the back).
+ const TArray<FCrosshairPartPlacement> Placements=Definition ? CrosshairWeaponCatalog::Placements(*Definition) : TArray<FCrosshairPartPlacement>();
+ const bool bModelVisible=PresentationMesh->IsVisible() && PresentationMesh->GetStaticMesh()!=nullptr;
+ for (int32 i=0;i<AttachmentParts.Num();++i)
+ {
+  UStaticMeshComponent* Part=AttachmentParts[i];
+  const FCrosshairPartPlacement* Placement=Placements.FindByPredicate([i](const FCrosshairPartPlacement& P) { return int32(P.Part)==i; });
+  UStaticMesh* PartModel=Placement ? CrosshairWeaponCatalog::PartMesh(Placement->Part) : nullptr;
+  if (Part->GetStaticMesh()!=PartModel) Part->SetStaticMesh(PartModel);
+  if (Placement)
+  {
+   Part->SetRelativeLocation(Placement->Location);
+   Part->SetRelativeScale3D(FVector(Placement->Scale));
+  }
+  Part->SetOwnerNoSee(PresentationMesh->bOwnerNoSee);
+  Part->SetVisibility(bModelVisible && PartModel!=nullptr);
+ }
 }
 void ACrosshairWeapon::ResetWeapon()
 {
@@ -306,7 +449,8 @@ void ACrosshairWeapon::OnRep_Shot()
 	if (auto* Shooter = Cast<ACrosshairCharacter>(GetOwner()); Shooter && !HasAuthority() && Shooter->IsLocallyControlled() && Definition)
 		Shooter->ApplyRecoil(Definition->RecoilDegrees * NewShots);
 	Kick = 5;
-	if (Definition && Definition->FireSound) UGameplayStatics::PlaySoundAtLocation(this, Definition->FireSound, GetActorLocation(), 0.35f);
+	// A suppressor muffles the report: quieter and lower.
+	if (Definition && Definition->FireSound) UGameplayStatics::PlaySoundAtLocation(this, Definition->FireSound, GetActorLocation(), Definition->bSuppressed ? 0.12f : 0.35f, Definition->bSuppressed ? 0.7f : 1.f);
 	DrawDebugPoint(GetWorld(), LastImpact, 10.f, FColor(255, 190, 80), false, 0.15f);
 }
 void ACrosshairWeapon::UpdatePresentation(float AimAlpha)
@@ -379,6 +523,7 @@ void ACrosshairWeapon::UpdatePresentation(float AimAlpha)
 		Details[i]->SetRelativeRotation(Definition->MeshRotation.Quaternion().Inverse() * DetailRotation);
 		Details[i]->SetRelativeScale3D(Scales[i]);
 	}
+	UpdateAttachmentParts();
 }
 
 UCrosshairInventoryComponent::UCrosshairInventoryComponent() { SetIsReplicatedByDefault(true); }
@@ -432,17 +577,47 @@ void UCrosshairInventoryComponent::ApplyClass()
  auto& S=Replay->GetSettings();
  if (!S.Classes.IsValidIndex(S.ActiveClass)) return;
  const auto& C=S.Classes[S.ActiveClass]; S.LethalType=C.Lethal;
- ApplyLoadout(C.Primary,C.Secondary,C.Lethal);
+ ApplyLoadout(C);
 }
 void UCrosshairInventoryComponent::ApplyLoadout(int32 Primary,int32 Secondary,ECrosshairLethalType Lethal)
+{
+ FCrosshairClass Class; Class.Primary=Primary; Class.Secondary=Secondary; Class.Lethal=Lethal;
+ ApplyLoadout(Class);
+}
+UCrosshairWeaponDefinition* UCrosshairInventoryComponent::GetVariant(int32 Type,int32 Variant) const
+{
+ if (!Loadout.IsValidIndex(Type)) return nullptr;
+ int32 Seen=0;
+ if (Variant>0) for (UCrosshairWeaponDefinition* Other:Variants) if (Other && Other->Category==Type && ++Seen==Variant) return Other;
+ return Loadout[Type];
+}
+int32 UCrosshairInventoryComponent::GetVariantCount(int32 Type) const
+{
+ int32 Count=1;
+ for (const UCrosshairWeaponDefinition* Other:Variants) Count+=Other && Other->Category==Type;
+ return Count;
+}
+void UCrosshairInventoryComponent::ApplyLoadout(const FCrosshairClass& Class)
 {
  auto* Player=Cast<ACrosshairCharacter>(GetOwner());
  if (!Player || Player->IsReplayPlayback()) return;
  Player->StopActions();
- // The single place every loadout passes through: menus, saves, bots and LAN clients alike.
+ // The single place every loadout passes through: menus, saves, bots and LAN clients alike. Types, models and
+ // attachments are all made legal here, so a joined player cannot request an illegal class.
+ int32 Primary=Class.Primary,Secondary=Class.Secondary;
  if (Weapons.Num()>CrosshairLoadoutRules::Pistol) CrosshairLoadoutRules::Sanitize(Primary,Secondary);
  PrimaryIndex=Primary; SecondaryIndex=Secondary;
- Player->Lethals->Selected=Lethal;
+ auto Fit=[this](int32 Type,int32 Variant,const FCrosshairAttachments& Parts)
+ {
+  if (!Weapons.IsValidIndex(Type) || !Weapons[Type]) return;
+  UCrosshairWeaponDefinition* Base=GetVariant(Type,FMath::Clamp(Variant,0,GetVariantCount(Type)-1));
+  if (Base) Weapons[Type]->Configure(Base,Parts);
+ };
+ // A type replaced by Sanitize gets its first model with standard parts.
+ const bool bPrimaryKept=Primary==Class.Primary, bSecondaryKept=Secondary==Class.Secondary;
+ Fit(Primary,bPrimaryKept ? Class.PrimaryVariant : 0,bPrimaryKept ? Class.PrimaryAttachments : FCrosshairAttachments());
+ if (Secondary!=Primary) Fit(Secondary,bSecondaryKept ? Class.SecondaryVariant : 0,bSecondaryKept ? Class.SecondaryAttachments : FCrosshairAttachments());
+ Player->Lethals->Selected=Class.Lethal==ECrosshairLethalType::Tomahawk ? ECrosshairLethalType::Tomahawk : ECrosshairLethalType::Frag;
  ResetWeapons(); Player->Lethals->Reset(); EquipSlot(0);
 }
 void UCrosshairInventoryComponent::ResetWeapons() { for (ACrosshairWeapon* Weapon : Weapons) if (Weapon) { Weapon->ResetWeapon(); Weapon->SetEquipped(false); } if (GetCurrent()) Equip(ActiveIndex); }

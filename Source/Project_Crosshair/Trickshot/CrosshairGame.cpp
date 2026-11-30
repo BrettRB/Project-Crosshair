@@ -183,10 +183,20 @@ FString ACrosshairPlayerController::GetRowHelp(int32 Row) const
  if (Row==B+8) return TEXT("Search this network for hosted matches.");
  if (Row>B+8 && Row<B+MatchRowCount) return TEXT("Join this match.");
  if (Row>=GetFirstReplayRow()) return TEXT("Watch this replay. X / Delete removes it.");
- if (Row==GetClassRow()+1) return TEXT("Primary: sniper, assault rifle or SMG.");
- if (Row==GetClassRow()+2) return TEXT("Secondary: SMG or pistol only.");
+ const int32 Gunsmith=GetGunsmithRow();
+ if (Row==Gunsmith) return TEXT("Left / Right switches between this class's primary and secondary weapon.");
+ if (Row>Gunsmith && Row<=Gunsmith+CrosshairAttachmentRules::SlotCount)
+ {
+  const auto Slot=ECrosshairAttachmentSlot(Row-Gunsmith-1);
+  return CrosshairAttachmentRules::OptionEffect(Slot,GetGunsmithAttachments().Get(Slot));
+ }
+ if (Row==Gunsmith+7) return TEXT("Put every slot back to the weapon's standard parts.");
+ if (Row==GetClassRow()+1) return TEXT("Primary: every sniper, assault rifle and SMG model. Each moves and handles differently.");
+ if (Row==GetClassRow()+2) return TEXT("Secondary: SMG or pistol models only.");
  if (Row>=GetClassRow() && Row<GetClassRow()+4) return TEXT("Left / Right changes the selection for this class.");
- if (Row==GetClassRow()+4) return IsInMatch() ? TEXT("Equip this class on your next spawn.") : TEXT("Equip this class and restock.");
+ if (Row==GetClassRow()+ClassAttachmentsOffset || Row==GetClassRow()+ClassAttachmentsOffset+1)
+  return FString::Printf(TEXT("Open the Gunsmith: change up to %d of the %d attachment slots."),CrosshairAttachmentRules::MaxChanged,CrosshairAttachmentRules::SlotCount);
+ if (Row==GetClassRow()+ClassEquipOffset) return IsInMatch() ? TEXT("Equip this class on your next spawn.") : TEXT("Equip this class and restock.");
  if (Row==GetSandboxRow()) return TEXT("Allow placing, rotating and removing practice targets.");
  if (Row==GetHomeRow()) return IsInMatch() ? TEXT("Leave the match and return to the home screen.") : TEXT("Return to the home screen.");
  if (Row==GetImportRow()) return TEXT("Import an OBJ or map.json package from your computer.");
@@ -325,6 +335,14 @@ void ACrosshairPlayerController::ToggleMenu()
 void ACrosshairPlayerController::MenuBack()
 {
  if (bExitPrompt) { bExitPrompt=false; return; }
+ // The Gunsmith belongs to a class: back returns to that class's attachments row (in the lobby too).
+ if (bMenuOpen && !bHomeScreen && !bLobbyScreen && MenuTab==GunsmithTab)
+ {
+  FlushPressedKeys();
+  SetMenuTab(6); MenuSelection=GetClassRow()+ClassAttachmentsOffset+FMath::Clamp(GunsmithSlot,0,1);
+  GetGameInstance()->GetSubsystem<UCrosshairReplaySubsystem>()->SaveSettings();
+  return;
+ }
  if (bMenuOpen && !bHomeScreen && !bLobbyScreen && !IsInLobby())
  {
   FlushPressedKeys();
@@ -347,13 +365,13 @@ TArray<int32> ACrosshairPlayerController::GetTabGroup() const
 {
  // A lobby page shows only itself: the lobby screen is the way between its pages.
  if (IsInLobby()) return {MenuTab};
- if (MenuTab==5 || MenuTab==6) return {6,5};
+ if (MenuTab==5 || MenuTab==6 || MenuTab==GunsmithTab) return {6,GunsmithTab,5};
  if (MenuTab==1 || MenuTab==2) return {1,2};
  return {0,8,10,9,7,4};
 }
 FString ACrosshairPlayerController::GetTabGroupName() const
 {
- return MenuTab==5 || MenuTab==6 ? TEXT("Customize") : MenuTab==1 || MenuTab==2 ? TEXT("Settings") : TEXT("Play");
+ return MenuTab==5 || MenuTab==6 || MenuTab==GunsmithTab ? TEXT("Customize") : MenuTab==1 || MenuTab==2 ? TEXT("Settings") : TEXT("Play");
 }
 bool ACrosshairPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
@@ -450,7 +468,36 @@ int32 ACrosshairPlayerController::GetSkinCount() const
 	return Weapon && Weapon->Definition ? Weapon->Definition->Skins.Num() : 0;
 }
 int32 ACrosshairPlayerController::GetLethalRow() const { return FirstReplayRow + FMath::Max(0, GetSkinCount()-2); }
-int32 ACrosshairPlayerController::GetFirstReplayRow() const { return GetOnlineRow()+OnlineRowCount; }
+int32 ACrosshairPlayerController::GetFirstReplayRow() const { return GetGunsmithRow()+GunsmithRowCount; }
+FString ACrosshairPlayerController::GetModelName(int32 Type,int32 Variant) const
+{
+ if (const auto* Weapon=CrosshairWeaponCatalog::Find(this,Type,Variant)) return Weapon->DisplayName.ToString();
+ static const TCHAR* Types[]={TEXT("Sniper"),TEXT("Assault rifle"),TEXT("SMG"),TEXT("Pistol")};
+ return Types[FMath::Clamp(Type,0,3)];
+}
+UCrosshairWeaponDefinition* ACrosshairPlayerController::GetGunsmithWeapon() const
+{
+ const auto& S=GetGameInstance()->GetSubsystem<UCrosshairReplaySubsystem>()->GetSettings();
+ if (!S.Classes.IsValidIndex(EditingClass)) return nullptr;
+ const auto& C=S.Classes[EditingClass];
+ return GunsmithSlot==0 ? CrosshairWeaponCatalog::Find(this,C.Primary,C.PrimaryVariant) : CrosshairWeaponCatalog::Find(this,C.Secondary,C.SecondaryVariant);
+}
+FCrosshairAttachments ACrosshairPlayerController::GetGunsmithAttachments() const
+{
+ const auto& S=GetGameInstance()->GetSubsystem<UCrosshairReplaySubsystem>()->GetSettings();
+ if (!S.Classes.IsValidIndex(EditingClass)) return FCrosshairAttachments();
+ return GunsmithSlot==0 ? S.Classes[EditingClass].PrimaryAttachments : S.Classes[EditingClass].SecondaryAttachments;
+}
+const UCrosshairWeaponDefinition* ACrosshairPlayerController::GetGunsmithPreview() const
+{
+ UCrosshairWeaponDefinition* Base=GetGunsmithWeapon();
+ const FCrosshairAttachments Parts=GetGunsmithAttachments();
+ if (!Base) return nullptr;
+ if (!GunsmithPreview || GunsmithPreview->SourceDefinition!=Base || GunsmithPreview->AppliedAttachments!=Parts)
+  GunsmithPreview=CrosshairWeaponCatalog::Build(Base,Parts);
+ return GunsmithPreview;
+}
+void ACrosshairPlayerController::GunsmithNotice(const FString& Text) { Notice=Text; NoticeUntil=GetWorld()->GetTimeSeconds()+3; }
 TArray<FString> ACrosshairPlayerController::GetMenuRows() const
 {
 	if (bLobbyScreen)
@@ -502,11 +549,12 @@ TArray<FString> ACrosshairPlayerController::GetMenuRows() const
 	}
 	Rows.Add(TEXT("Lethal: ")+(PracticePawn ? PracticePawn->Lethals->GetName() : FString(TEXT("Unavailable during replay"))));
 	const auto& C=S.Classes[FMath::Clamp(EditingClass,0,S.Classes.Num()-1)];
- auto WeaponName=[&](int32 Index) { const auto* W=PracticePawn && PracticePawn->Inventory->Weapons.IsValidIndex(Index) ? PracticePawn->Inventory->Weapons[Index].Get() : nullptr; return W && W->Definition ? W->Definition->DisplayName.ToString() : FString(Index==0 ? TEXT("Sniper") : Index==1 ? TEXT("AR") : TEXT("SMG")); };
  Rows.Add(TEXT("Class: ")+C.Name+(S.ActiveClass==EditingClass ? TEXT(" [Active]") : TEXT("")));
- Rows.Add(TEXT("Primary: ")+WeaponName(C.Primary));
- Rows.Add(TEXT("Secondary: ")+WeaponName(C.Secondary));
+ Rows.Add(TEXT("Primary: ")+GetModelName(C.Primary,C.PrimaryVariant));
+ Rows.Add(TEXT("Secondary: ")+GetModelName(C.Secondary,C.SecondaryVariant));
  Rows.Add(TEXT("Lethal: ")+FString(C.Lethal==ECrosshairLethalType::Frag ? TEXT("Frag grenade") : TEXT("Tomahawk")));
+ Rows.Add(FString::Printf(TEXT("Primary attachments: %d / %d"),CrosshairAttachmentRules::CountChanged(C.PrimaryAttachments),CrosshairAttachmentRules::MaxChanged));
+ Rows.Add(FString::Printf(TEXT("Secondary attachments: %d / %d"),CrosshairAttachmentRules::CountChanged(C.SecondaryAttachments),CrosshairAttachmentRules::MaxChanged));
  Rows.Add(TEXT("Equip this class"));
  Rows.Add(FString::Printf(TEXT("Sandbox target editing: %s"),S.bSandboxTargets ? TEXT("On") : TEXT("Off")));
  Rows.Add(IsInMatch() ? TEXT("Leave match") : TEXT("Home")); Rows.Add(TEXT("Import map from local file"));
@@ -546,6 +594,19 @@ TArray<FString> ACrosshairPlayerController::GetMenuRows() const
  Rows.Add(TEXT("Host online match"));
  Rows.Add(bEditingCode ? TEXT("Friend's code: ")+Session->TypedCode+TEXT("_") : TEXT("Friend's code: ")+(Session->TypedCode.IsEmpty() ? FString(TEXT("(press Enter)")) : Session->TypedCode));
  Rows.Add(TEXT("Join with code"));
+ {
+  // Gunsmith: the class weapon being edited, then one row per attachment slot.
+  const UCrosshairWeaponDefinition* Gun=GetGunsmithWeapon();
+  const FCrosshairAttachments Parts=GetGunsmithAttachments();
+  const CrosshairAttachmentRules::FKind Kind=Gun ? CrosshairAttachmentRules::KindOf(*Gun) : CrosshairAttachmentRules::FKind();
+  Rows.Add(FString::Printf(TEXT("Editing: %s"),GunsmithSlot==0 ? TEXT("Primary") : TEXT("Secondary")));
+  for (int32 i=0;i<CrosshairAttachmentRules::SlotCount;++i)
+  {
+   const auto Slot=ECrosshairAttachmentSlot(i);
+   Rows.Add(CrosshairAttachmentRules::SlotName(Slot)+TEXT(": ")+CrosshairAttachmentRules::OptionName(Slot,Parts.Get(Slot),Kind));
+  }
+  Rows.Add(FString::Printf(TEXT("Reset attachments  (%d / %d in use)"),CrosshairAttachmentRules::CountChanged(Parts),CrosshairAttachmentRules::MaxChanged));
+ }
  for (const auto& Entry : Replay->GetReplays())
  {
   const FString MapLabel=Entry.Map.Contains(TEXT("L_SpaceStation")) ? TEXT("Space Station") : Entry.Map.Contains(TEXT("L_Nuketown")) ? TEXT("Nuketown") : Entry.Map.Contains(TEXT("L_Grid")) ? TEXT("Grid") : Entry.Map.Contains(TEXT("L_UserMap")) ? TEXT("Imported map") : TEXT("Testing Map");
@@ -639,7 +700,8 @@ TArray<int32> ACrosshairPlayerController::GetVisibleMenuRows() const
 		return Rows;
 	}
 	case 3: return {GetSandboxRow(),11,12};
- case 6: return {GetClassRow(),GetClassRow()+1,GetClassRow()+2,GetClassRow()+3,GetClassRow()+4};
+ case 6: { TArray<int32> Rows; for (int32 i=0;i<ClassRowCount;++i) Rows.Add(GetClassRow()+i); return Rows; }
+ case GunsmithTab: { TArray<int32> Rows; for (int32 i=0;i<GunsmithRowCount;++i) Rows.Add(GetGunsmithRow()+i); return Rows; }
  case 7: return {MapRow,GetImportRow()};
 	case 5:
 	{
@@ -715,9 +777,34 @@ void ACrosshairPlayerController::AdjustSelection(int32 Direction)
   if (ClassReplay->IsPlayback() || ClassReplay->IsFinishing()) return;
   if (Offset==0) EditingClass=(EditingClass+Direction+Settings.Classes.Num())%Settings.Classes.Num();
   else { auto& C=Settings.Classes[EditingClass];
-   if (Offset==1) CrosshairLoadoutRules::StepPrimary(C.Primary,C.Secondary,Direction);
-   if (Offset==2) CrosshairLoadoutRules::StepSecondary(C.Primary,C.Secondary);
+   const TArray<int32> Counts=CrosshairWeaponCatalog::VariantCounts(this);
+   const int32 OldPrimary=C.Primary,OldPrimaryVariant=C.PrimaryVariant,OldSecondary=C.Secondary,OldSecondaryVariant=C.SecondaryVariant;
+   if (Offset==1) CrosshairLoadoutRules::StepPrimaryModel(C.Primary,C.PrimaryVariant,C.Secondary,C.SecondaryVariant,Direction,Counts);
+   if (Offset==2) CrosshairLoadoutRules::StepSecondaryModel(C.Primary,C.Secondary,C.SecondaryVariant,Direction,Counts);
    if (Offset==3) C.Lethal=C.Lethal==ECrosshairLethalType::Frag ? ECrosshairLethalType::Tomahawk : ECrosshairLethalType::Frag;
+   // A different gun starts with its standard parts.
+   if (C.Primary!=OldPrimary || C.PrimaryVariant!=OldPrimaryVariant) C.PrimaryAttachments=FCrosshairAttachments();
+   if (C.Secondary!=OldSecondary || C.SecondaryVariant!=OldSecondaryVariant) C.SecondaryAttachments=FCrosshairAttachments();
+  }
+  ClassReplay->SaveSettings(); return;
+ }
+ const int32 GunsmithOffset=MenuSelection-GetGunsmithRow();
+ if (GunsmithOffset>=0 && GunsmithOffset<=CrosshairAttachmentRules::SlotCount)
+ {
+  if (ClassReplay->IsPlayback() || ClassReplay->IsFinishing() || !Settings.Classes.IsValidIndex(EditingClass)) return;
+  if (GunsmithOffset==0) { GunsmithSlot=1-GunsmithSlot; return; }
+  const UCrosshairWeaponDefinition* Gun=GetGunsmithWeapon();
+  if (!Gun) return;
+  auto& C=Settings.Classes[EditingClass];
+  FCrosshairAttachments& Parts=GunsmithSlot==0 ? C.PrimaryAttachments : C.SecondaryAttachments;
+  const auto Slot=ECrosshairAttachmentSlot(GunsmithOffset-1);
+  switch (CrosshairAttachmentRules::Step(Parts,Slot,Direction,CrosshairAttachmentRules::KindOf(*Gun)))
+  {
+  case CrosshairAttachmentRules::EStepResult::AtLimit:
+   GunsmithNotice(FString::Printf(TEXT("Only %d attachments at a time. Set another slot back to standard first."),CrosshairAttachmentRules::MaxChanged)); break;
+  case CrosshairAttachmentRules::EStepResult::NoOptions:
+   GunsmithNotice(TEXT("The ")+Gun->DisplayName.ToString()+TEXT(" has no other ")+CrosshairAttachmentRules::SlotName(Slot).ToLower()+TEXT(" options.")); break;
+  default: NoticeUntil=0; break;
   }
   ClassReplay->SaveSettings(); return;
  }
@@ -792,6 +879,15 @@ void ACrosshairPlayerController::ActivateSelection()
   return;
  }
  if (!bHomeScreen && Selected>GetLanRow() && Selected<GetLanRow()+LanRowCount) { AdjustLan(Selected-GetLanRow(),1); return; }
+ if (!bHomeScreen && Selected>=GetGunsmithRow() && Selected<GetGunsmithRow()+GunsmithRowCount)
+ {
+  if (Selected-GetGunsmithRow()<=CrosshairAttachmentRules::SlotCount) { AdjustSelection(1); return; }
+  // Reset: every slot back to standard.
+  auto& S=Replay->GetSettings();
+  if (S.Classes.IsValidIndex(EditingClass) && !Replay->IsPlayback() && !Replay->IsFinishing())
+  { (GunsmithSlot==0 ? S.Classes[EditingClass].PrimaryAttachments : S.Classes[EditingClass].SecondaryAttachments)=FCrosshairAttachments(); NoticeUntil=0; Replay->SaveSettings(); }
+  return;
+ }
  if (bHomeScreen)
  {
   if (Selected==HubPlayRow)
@@ -830,10 +926,11 @@ void ACrosshairPlayerController::ActivateSelection()
   return;
  }
  const int32 ClassOffset=Selected-GetClassRow();
- if (ClassOffset>=0 && ClassOffset<5)
+ if (ClassOffset>=0 && ClassOffset<ClassRowCount)
  {
   if (Replay->IsPlayback() || Replay->IsFinishing()) return;
-  if (ClassOffset<4) { if (MenuTab!=6) SetMenuTab(6); else AdjustSelection(1); return; }
+  if (ClassOffset<ClassAttachmentsOffset) { if (MenuTab!=6) SetMenuTab(6); else AdjustSelection(1); return; }
+  if (ClassOffset<ClassEquipOffset) { GunsmithSlot=ClassOffset-ClassAttachmentsOffset; NoticeUntil=0; SetMenuTab(GunsmithTab); MenuSelection=GetGunsmithRow()+1; return; }
   Replay->GetSettings().ActiveClass=EditingClass;
   // As in COD, a class chosen mid-match takes effect on the next spawn.
   if (auto* P=Cast<ACrosshairCharacter>(GetPawn())) { if (IsInMatch()) P->Notify(TEXT("Class applies on your next spawn.")); else P->Inventory->ApplyClass(); }
@@ -946,6 +1043,13 @@ void ACrosshairHUD::DrawHUD()
 		const auto* Current = PracticePawn->Inventory->GetCurrent();
 		const bool ScopeView = Current && Current->Definition && Current->Definition->AimStyle == ECrosshairAimStyle::Scope && PracticePawn->GetAimAlpha() >= .95f;
 		if (ScopeView) DrawScope();
+		else if (Current && Current->Definition && Current->Definition->AimStyle == ECrosshairAimStyle::RedDot && PracticePawn->GetAimAlpha() >= .9f && !Current->IsSwitching())
+		{
+			// Red dot sight: a small glowing dot where the shot goes.
+			const float Dot = 3.f * HUDScale;
+			DrawRect(FLinearColor(1.f, .08f, .05f, .35f), X - Dot * 1.6f, Y - Dot * 1.6f, Dot * 3.2f, Dot * 3.2f);
+			DrawRect(FLinearColor(1.f, .12f, .08f, 1.f), X - Dot * .5f, Y - Dot * .5f, Dot, Dot);
+		}
 		else if (PracticePawn->GetAimAlpha() < .95f)
 		{
 			DrawLine(X - 8, Y, X - 3, Y, White); DrawLine(X + 3, Y, X + 8, Y, White);
@@ -1201,7 +1305,7 @@ void ACrosshairHUD::DrawMenu(ACrosshairPlayerController* PC,ACrosshairMatchState
 	const FString SessionName=Match ? FString::Printf(TEXT("%s  /  %s%s"),*UCrosshairBotMatch::ModeName(Match->Mode).ToUpper(),*Match->MapName.ToUpper(),Match->bInLobby ? TEXT("  /  LAN LOBBY") : TEXT(""))
 		: Replay->IsPlayback() ? FString(TEXT("REPLAY")) : PC->bFromHome ? FString() : FString(TEXT("TRICKSHOT PRACTICE"));
 	Text(SessionName,Muted,50,60,.72f);
-	const TCHAR* Tabs[]={TEXT("Trickshot"),TEXT("Controls"),TEXT("Graphics"),TEXT("Targets"),TEXT("Replays"),TEXT("Camos"),TEXT("Classes"),TEXT("Maps"),TEXT("Offline Match"),TEXT("LAN"),TEXT("Online")};
+	const TCHAR* Tabs[]={TEXT("Trickshot"),TEXT("Controls"),TEXT("Graphics"),TEXT("Targets"),TEXT("Replays"),TEXT("Camos"),TEXT("Classes"),TEXT("Maps"),TEXT("Offline Match"),TEXT("LAN"),TEXT("Online"),TEXT("Gunsmith")};
 	const bool bLobby=PC->IsInLobby();
 	TextRight(PC->bHomeScreen ? FString(PC->bFromHome ? TEXT("MAIN MENU") : TEXT("PAUSED")) : PC->bLobbyScreen ? FString(TEXT("LOBBY")) : PC->GetTabGroupName().ToUpper(),Ink,W-32,30,.95f);
 	TextRight(PC->bHomeScreen ? FString(PC->bFromHome ? TEXT("Esc / B to exit") : TEXT("Esc / Start resumes")) : PC->bLobbyScreen ? FString(PC->IsLobbyHost() ? TEXT("You are hosting: start when everyone has joined") : TEXT("Waiting for the host to start the match"))
@@ -1359,7 +1463,8 @@ void ACrosshairHUD::DrawMenu(ACrosshairPlayerController* PC,ACrosshairMatchState
 	}
 	const TCHAR* Descriptions[]={TEXT("Set up your next trickshot attempt."),TEXT("Tune your mouse and controller."),TEXT("Presets for your laptop or PC, then fine-tune shadows, lighting, effects, frame rate and more."),TEXT("Manage your practice targets."),
 		TEXT("Watch saved trickshots and match kills."),TEXT("Choose a finish for your weapon."),TEXT("Build and equip your weapon class."),TEXT("Play and import practice maps."),
-		TEXT("Free-for-all, Team Deathmatch or Kill Confirmed against bots on Nuketown, Grid and Space Station."),TEXT("Play with others on the same network."),TEXT("Host a match and share its code, or join a friend with theirs.")};
+		TEXT("Free-for-all, Team Deathmatch or Kill Confirmed against bots on Nuketown, Grid and Space Station."),TEXT("Play with others on the same network."),TEXT("Host a match and share its code, or join a friend with theirs."),
+		TEXT("Fit attachments to this class's weapons. Up to three slots can differ from standard.")};
 	const float ContentX=260,ContentRight=W-32;
 	Text(FString(Tabs[PC->MenuTab]).ToUpper(),Ink,ContentX,104,1.4f);
 	// The LAN tab shows its host / search status here, above the rows, so it never covers an option.
@@ -1375,7 +1480,9 @@ void ACrosshairHUD::DrawMenu(ACrosshairPlayerController* PC,ACrosshairMatchState
 	const int32 First=FMath::Max(0,Index-PageSize+1);
 	if (Visible.Num()>PageSize) TextRight(FString::Printf(TEXT("%d-%d of %d"),First+1,FMath::Min(Visible.Num(),First+PageSize),Visible.Num()),Dim,ContentRight,144,.68f);
 	const bool bSummary=PC->MenuTab==8;
-	const float RowRight=bSummary ? 760.f : ContentRight;
+	const bool bGunsmith=PC->MenuTab==PC->GunsmithTab;
+	const float RowRight=bSummary ? 760.f : bGunsmith ? 740.f : ContentRight;
+	const int32 Gunsmith=PC->GetGunsmithRow();
 	if (PC->MenuTab==4 && Visible.Num()==1) Text(TEXT("No saved replays yet. Land a practice hit or a match kill to record one."),Muted,ContentX,RowsTop+RowPitch+8,.8f);
 	for (int32 i=First;i<FMath::Min(Visible.Num(),First+PageSize);++i)
 	{
@@ -1400,7 +1507,8 @@ void ACrosshairHUD::DrawMenu(ACrosshairPlayerController* PC,ACrosshairMatchState
 		Text(RowLabel,Sel ? Ink : FLinearColor(.80f,.84f,.88f),ContentX+20,TextY,.92f);
 		const bool bAdjustable=(Row>=1 && Row<=8) || Row==PC->WeaponRow || Row==PC->GetLethalRow() || (Row>=PC->GetClassRow() && Row<PC->GetClassRow()+4) || Row==PC->GetSandboxRow()
 			|| (Row>=B && Row<B+6) || Row==PC->MapRow || Row==PC->InvertHorizontalRow || Row==PC->InvertVerticalRow
-			|| Row==PC->GetGraphicsRow()+2 || (Row>=PC->GetGraphicsRow()+PC->GraphicsOptionRow && Row<PC->GetGraphicsRow()+PC->GraphicsRowCount);   // preset and ray tracing names are too long for a chip
+			|| Row==PC->GetGraphicsRow()+2 || (Row>=PC->GetGraphicsRow()+PC->GraphicsOptionRow && Row<PC->GetGraphicsRow()+PC->GraphicsRowCount)   // preset and ray tracing names are too long for a chip
+			|| (Row>=Gunsmith && Row<=Gunsmith+CrosshairAttachmentRules::SlotCount);
 		if (bAdjustable)
 		{
 			const float ChipWidth=FMath::Min(250.f,RW*.46f), ChipX=RowRight-ChipWidth-8;
@@ -1436,6 +1544,53 @@ void ACrosshairHUD::DrawMenu(ACrosshairPlayerController* PC,ACrosshairMatchState
 		Text(PC->GetRowHelp(B),Muted,CX+20,CY+CH-62,.62f);
 		Text(Match ? TEXT("Restarting applies these settings.") : TEXT("Every kill you land is saved to Replays."),Muted,CX+20,CY+CH-36,.62f);
 	}
+	if (bGunsmith)
+	{
+		// Gunsmith card: the weapon, attachment slots in use, and its stats against the standard weapon.
+		const float CX=760,CW=ContentRight-CX,CY=RowsTop,CH=8*46.f-6;
+		Rect(PanelColor,CX,CY,CW,CH); Frame(Line,CX,CY,CW,CH); Rect(Amber,CX,CY,CW,3);
+		const UCrosshairWeaponDefinition* Stock=PC->GetGunsmithWeapon();
+		const UCrosshairWeaponDefinition* Built=PC->GetGunsmithPreview();
+		static const TCHAR* TypeNames[]={TEXT("SNIPER RIFLE"),TEXT("ASSAULT RIFLE"),TEXT("SUBMACHINE GUN"),TEXT("PISTOL")};
+		Text(PC->GunsmithSlot==0 ? TEXT("PRIMARY") : TEXT("SECONDARY"),Amber,CX+20,CY+16,.66f);
+		if (Stock && Built)
+		{
+			Text(Stock->DisplayName.ToString().ToUpper(),Ink,CX+20,CY+36,1.2f);
+			TextRight(TypeNames[FMath::Clamp(Stock->Category,0,3)],Muted,CX+CW-20,CY+44,.62f);
+			const int32 Used=CrosshairAttachmentRules::CountChanged(Built->AppliedAttachments);
+			Text(FString::Printf(TEXT("ATTACHMENTS  %d / %d"),Used,CrosshairAttachmentRules::MaxChanged),Muted,CX+20,CY+76,.66f);
+			for (int32 i=0;i<CrosshairAttachmentRules::MaxChanged;++i) Rect(i<Used ? Amber : Raised,CX+180+i*30,CY+80,24,10);
+			// Bars are 0..1; the dim bar is the standard weapon, the bright one is this build.
+			struct FStat { const TCHAR* Name; float Stock; float Built; FString Value; };
+			auto Range=[](const UCrosshairWeaponDefinition* W){ return FMath::Clamp(W->MatchFalloffEnd/8000.f,0.f,1.f); };
+			auto Rate=[](const UCrosshairWeaponDefinition* W){ return FMath::Clamp(60.f/FMath::Max(.03f,W->ShotInterval)/900.f,0.f,1.f); };
+			auto Mobility=[](const UCrosshairWeaponDefinition* W){ return FMath::Clamp((W->MoveSpeedMultiplier-.8f)/.4f,0.f,1.f); };
+			auto Handling=[](const UCrosshairWeaponDefinition* W){ return FMath::Clamp(1.f-(W->AimSeconds-.1f)/.4f,0.f,1.f); };
+			auto Control=[](const UCrosshairWeaponDefinition* W){ return FMath::Clamp(1.f-W->RecoilDegrees/2.5f,0.f,1.f); };
+			auto Rounds=[](const UCrosshairWeaponDefinition* W){ return FMath::Clamp(W->MagazineSize/45.f,0.f,1.f); };
+			const FStat Stats[]={
+				{TEXT("Damage"),Stock->MatchMaxDamage/100.f,Built->MatchMaxDamage/100.f,FString::Printf(TEXT("%.0f"),Built->MatchMaxDamage)},
+				{TEXT("Range"),Range(Stock),Range(Built),Built->MatchFalloffEnd>=50000.f ? FString(TEXT("Max")) : FString::Printf(TEXT("%.0f m"),Built->MatchFalloffEnd/100.f)},
+				{TEXT("Fire rate"),Rate(Stock),Rate(Built),FString::Printf(TEXT("%.0f rpm"),60.f/FMath::Max(.03f,Built->ShotInterval))},
+				{TEXT("Mobility"),Mobility(Stock),Mobility(Built),FString::Printf(TEXT("%.0f%%"),Built->MoveSpeedMultiplier*100.f)},
+				{TEXT("Aim speed"),Handling(Stock),Handling(Built),FString::Printf(TEXT("%.2f s"),Built->AimSeconds)},
+				{TEXT("Control"),Control(Stock),Control(Built),FString::Printf(TEXT("%.2f recoil"),Built->RecoilDegrees)},
+				{TEXT("Magazine"),Rounds(Stock),Rounds(Built),FString::Printf(TEXT("%d  /  %.1f s reload"),Built->MagazineSize,Built->ReloadSeconds)}};
+			const FLinearColor Better(.40f,.85f,.45f),Worse(1.f,.42f,.32f);
+			for (int32 i=0;i<UE_ARRAY_COUNT(Stats);++i)
+			{
+				const float SY=CY+106+i*34, BarX=CX+20, BarW=CW-40;
+				const FStat& Stat=Stats[i];
+				const float Delta=Stat.Built-Stat.Stock;
+				Text(Stat.Name,Ink,BarX,SY,.66f);
+				TextRight(Stat.Value,FMath::Abs(Delta)<.004f ? Muted : Delta>0 ? Better : Worse,BarX+BarW,SY,.62f);
+				Rect(Raised,BarX,SY+20,BarW,6);
+				Rect(FMath::Abs(Delta)<.004f ? Amber : Delta>0 ? Better : Worse,BarX,SY+20,BarW*FMath::Clamp(Stat.Built,0.f,1.f),6);
+				Rect(AmberDeep,BarX+BarW*FMath::Clamp(Stat.Stock,0.f,1.f)-1,SY+17,2,12);
+			}
+		}
+		else Text(TEXT("Weapon unavailable."),Muted,CX+20,CY+40,.8f);
+	}
 	if (PC->MenuTab==7 && !PC->IsTabLockedInMatch(7))
 	{
 		Rect(PanelColor,ContentX,340,ContentRight-ContentX,150); Frame(Line,ContentX,340,ContentRight-ContentX,150);
@@ -1448,8 +1603,10 @@ void ACrosshairHUD::DrawMenu(ACrosshairPlayerController* PC,ACrosshairMatchState
 		HitBox(TEXT("GridLicense"),ContentX+412,430,260,32);
 	}
 	// Help for the highlighted row.
-	const FString Help=PC->GetRowHelp(PC->MenuSelection);
-	if (!Help.IsEmpty()) Text(Help,Muted,ContentX,H-82,.74f);
+	// Gunsmith messages (the attachment limit) replace the help line while they show.
+	const bool bGunsmithNotice=bGunsmith && GetWorld()->GetTimeSeconds()<PC->NoticeUntil;
+	const FString Help=bGunsmithNotice ? PC->Notice : PC->GetRowHelp(PC->MenuSelection);
+	if (!Help.IsEmpty()) Text(Help,bGunsmithNotice ? Amber : Muted,ContentX,H-82,.74f);
 	float ChipX=32;
 	ChipX=Chip(TEXT("Q / E"),TEXT("Tabs"),ChipX,H-40);
 	ChipX=Chip(TEXT("Arrows"),TEXT("Select"),ChipX,H-40);

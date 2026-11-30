@@ -191,6 +191,14 @@ void UCrosshairKillcam::Begin()
  Viewmodel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
  Viewmodel->SetCastShadow(false);
  Viewmodel->RegisterComponent();
+ // The killer's Gunsmith parts (scope, suppressor...) ride the viewmodel like the live weapon's.
+ ViewmodelParts.Reset();
+ for (int32 i=0;i<int32(ECrosshairWeaponPart::Count);++i)
+ {
+  auto* Part=NewObject<UStaticMeshComponent>(Camera);
+  Part->SetupAttachment(Viewmodel); Part->SetCollisionEnabled(ECollisionEnabled::NoCollision); Part->SetCastShadow(false);
+  Part->RegisterComponent(); ViewmodelParts.Add(Part);
+ }
  ShownWeapon=nullptr; Kick=0; Aim=0;
  PlayTime=Playback[0].Time;
  LastShots=Playback[0].Soldiers.FindRef(Killer).Shots;
@@ -248,6 +256,15 @@ void UCrosshairKillcam::Present(float DeltaSeconds)
  Viewmodel->SetStaticMesh(ShownWeapon ? ShownWeapon->PresentationMesh.Get() : nullptr);
  if (ShownWeapon) Viewmodel->SetRelativeLocation(FMath::Lerp(ShownWeapon->HipOffset,ShownWeapon->AimOffset,Aim)-FVector(Kick,0,0));
  Viewmodel->SetVisibility(!(ShownWeapon && ShownWeapon->AimStyle==ECrosshairAimStyle::Scope && Aim>=.95f));
+ const TArray<FCrosshairPartPlacement> Placements=ShownWeapon ? CrosshairWeaponCatalog::Placements(*ShownWeapon) : TArray<FCrosshairPartPlacement>();
+ for (int32 i=0;i<ViewmodelParts.Num();++i)
+ {
+  const FCrosshairPartPlacement* Placement=Placements.FindByPredicate([i](const FCrosshairPartPlacement& P) { return int32(P.Part)==i; });
+  UStaticMesh* PartModel=Placement ? CrosshairWeaponCatalog::PartMesh(Placement->Part) : nullptr;
+  if (ViewmodelParts[i]->GetStaticMesh()!=PartModel) ViewmodelParts[i]->SetStaticMesh(PartModel);
+  if (Placement) { ViewmodelParts[i]->SetRelativeLocation(Placement->Location); ViewmodelParts[i]->SetRelativeScale3D(FVector(Placement->Scale)); }
+  ViewmodelParts[i]->SetVisibility(Viewmodel->IsVisible() && PartModel!=nullptr);
+ }
 }
 void UCrosshairKillcam::Finish()
 {
@@ -259,7 +276,7 @@ void UCrosshairKillcam::Finish()
  PC->HiddenActors.RemoveAll([](const TObjectPtr<AActor>& Actor){ return !IsValid(Actor); });
  Hidden.Reset();
  if (PC->GetPawn()) PC->SetViewTarget(PC->GetPawn());
- if (Camera) { Camera->Destroy(); Camera=nullptr; Viewmodel=nullptr; }
+ if (Camera) { Camera->Destroy(); Camera=nullptr; Viewmodel=nullptr; ViewmodelParts.Reset(); }
  ShownWeapon=nullptr; Aim=0;
  Report();
 }

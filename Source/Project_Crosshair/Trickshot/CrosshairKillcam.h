@@ -96,6 +96,7 @@ private:
  TArray<TWeakObjectPtr<AActor>> Hidden;
  UPROPERTY() TObjectPtr<ACameraActor> Camera;
  UPROPERTY() TObjectPtr<UStaticMeshComponent> Viewmodel;
+ UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> ViewmodelParts;
  const UCrosshairWeaponDefinition* ShownWeapon=nullptr;
  int32 LastShots=0;
  float Kick=0,Aim=0;

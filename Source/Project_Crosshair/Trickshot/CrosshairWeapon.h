@@ -9,6 +9,38 @@ class UCrosshairWeaponDefinition;
 class USkeletalMeshComponent;
 class UStaticMeshComponent;
 class ACrosshairCharacter;
+class UStaticMesh;
+
+/** Visible Gunsmith parts. Each has a generated model in /Game/Crosshair/Weapons/Attachments. */
+enum class ECrosshairWeaponPart : uint8 { Scope, RedDot, Suppressor, MuzzleBrake, LongBarrel, ExtendedMag, DualMag, Foregrip, Laser, LightStock, HeavyStock, Count };
+
+/** A part to show and where it goes on the presentation model (model space). */
+struct FCrosshairPartPlacement
+{
+	ECrosshairWeaponPart Part = ECrosshairWeaponPart::Count;
+	FVector Location = FVector::ZeroVector;
+	float Scale = 1.f;
+};
+
+/**
+ * The weapon models of each type and the Gunsmith parts. Models come from the soldier's DefaultLoadout (first model of
+ * each type) and WeaponVariants (the others); without a soldier, from the practice soldier Blueprint's defaults.
+ */
+namespace CrosshairWeaponCatalog
+{
+	PROJECT_CROSSHAIR_API UCrosshairWeaponDefinition* Find(const UObject* Context, int32 Type, int32 Variant);
+	PROJECT_CROSSHAIR_API int32 VariantCount(const UObject* Context, int32 Type);
+	/** Number of models of each of the four types, for CrosshairLoadoutRules::StepPrimaryModel. */
+	PROJECT_CROSSHAIR_API TArray<int32> VariantCounts(const UObject* Context);
+	PROJECT_CROSSHAIR_API UStaticMesh* PartMesh(ECrosshairWeaponPart Part);
+	/** The parts a weapon with these attachments shows, placed on its model. */
+	PROJECT_CROSSHAIR_API TArray<FCrosshairPartPlacement> Placements(const UCrosshairWeaponDefinition& Weapon);
+	/**
+	 * The weapon Base becomes with these attachments: one shared, read-only copy per combination, kept for the session.
+	 * Kept because killcam history and other soldiers hold plain pointers to it; there are only a few dozen in practice.
+	 */
+	PROJECT_CROSSHAIR_API UCrosshairWeaponDefinition* Build(UCrosshairWeaponDefinition* Base, const FCrosshairAttachments& Attachments);
+}
 
 UCLASS(Blueprintable)
 class PROJECT_CROSSHAIR_API ACrosshairWeapon : public AActor
@@ -19,6 +51,13 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	void Initialize(UCrosshairWeaponDefinition* InDefinition);
+	/** Host: equips this actor with a weapon model and its attachments (made legal for that weapon first). */
+	void Configure(UCrosshairWeaponDefinition* InBase, const FCrosshairAttachments& InAttachments);
+	/** The authored weapon this actor carries (asset); Definition is the in-game copy with attachments applied. */
+	UPROPERTY(ReplicatedUsing=OnRep_Definition, BlueprintReadOnly) TObjectPtr<UCrosshairWeaponDefinition> BaseDefinition;
+	UPROPERTY(ReplicatedUsing=OnRep_Definition, BlueprintReadOnly) FCrosshairAttachments Attachments;
+	/** Gunsmith parts shown on the model, in ECrosshairWeaponPart order. */
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> AttachmentParts;
 	void SetEquipped(bool bEquipped);
  void BeginStow();
  void BeginDraw(float Delay);
@@ -40,7 +79,8 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<USkeletalMeshComponent> Mesh;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UStaticMeshComponent> PresentationMesh;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Details;
-	UPROPERTY(ReplicatedUsing=OnRep_Definition, BlueprintReadOnly) TObjectPtr<UCrosshairWeaponDefinition> Definition;
+	/** The weapon in play: BaseDefinition with Attachments applied, built on every machine from the replicated pair. */
+	UPROPERTY(Transient, BlueprintReadOnly) TObjectPtr<UCrosshairWeaponDefinition> Definition;
 	UPROPERTY(Replicated, BlueprintReadOnly) int32 Ammo = 0;
 	UPROPERTY(Replicated, BlueprintReadOnly) bool bReloading = false;
 	UPROPERTY(Replicated, BlueprintReadOnly) bool bEquipped = false;
@@ -55,6 +95,8 @@ protected:
 	UFUNCTION() void OnRep_Skin();
 	UFUNCTION() void OnRep_Shot();
 	void TryFire();
+	/** Places the Gunsmith parts on the model and matches them to the model's visibility. */
+	void UpdateAttachmentParts();
 	UPROPERTY(ReplicatedUsing=OnRep_Shot) int32 ShotSequence = 0;
 	UPROPERTY(Replicated) FVector_NetQuantize LastImpact;
 	int32 PresentedShot = 0;
@@ -79,8 +121,14 @@ public:
 	void Cycle();
  void EquipSlot(int32 Slot);
  void ApplyClass();
- /** Equips two inventory weapons and a lethal, then restocks. Does not touch saved settings. */
+ /** Equips two inventory weapons (first model of each type, standard parts) and a lethal, then restocks. */
  void ApplyLoadout(int32 Primary,int32 Secondary,ECrosshairLethalType Lethal);
+ /** Equips a class: weapon types, models, attachments and lethal, all made legal first. Does not touch saved settings. */
+ void ApplyLoadout(const FCrosshairClass& Class);
+ /** Other models of each weapon type (copied from the soldier's WeaponVariants). */
+ UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<TObjectPtr<UCrosshairWeaponDefinition>> Variants;
+ UCrosshairWeaponDefinition* GetVariant(int32 Type,int32 Variant) const;
+ int32 GetVariantCount(int32 Type) const;
  int32 PrimaryIndex=0,SecondaryIndex=1;
 	void ResetWeapons();
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<TObjectPtr<UCrosshairWeaponDefinition>> Loadout;

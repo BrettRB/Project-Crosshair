@@ -75,6 +75,7 @@ void ACrosshairCharacter::PostInitializeComponents()
 {
 	Super::PostInitializeComponents();
 	Inventory->Loadout = DefaultLoadout;
+	Inventory->Variants = WeaponVariants;
 	Placement->TargetClass = TargetClass;
 	GetCharacterMovement()->MaxWalkSpeedCrouched = CrouchSpeed;
 }
@@ -114,9 +115,14 @@ void ACrosshairCharacter::BeginPlay()
 		if (IsBot())
 		{
 			// Bots follow the same slot rules as players.
-			const int32 Primary = FMath::RandRange(0, 2);
-			const int32 Secondary = Primary == CrosshairLoadoutRules::SMG || FMath::RandBool() ? CrosshairLoadoutRules::Pistol : CrosshairLoadoutRules::SMG;
-			Inventory->ApplyLoadout(Primary, Secondary, FMath::RandBool() ? ECrosshairLethalType::Frag : ECrosshairLethalType::Tomahawk);
+			FCrosshairClass Class;
+			Class.Primary = FMath::RandRange(0, 2);
+			Class.Secondary = Class.Primary == CrosshairLoadoutRules::SMG || FMath::RandBool() ? CrosshairLoadoutRules::Pistol : CrosshairLoadoutRules::SMG;
+			// Any model of each type (Intervention or DSR-50, M4A1 or AK-47...), with standard parts.
+			Class.PrimaryVariant = FMath::RandRange(0, Inventory->GetVariantCount(Class.Primary) - 1);
+			Class.SecondaryVariant = FMath::RandRange(0, Inventory->GetVariantCount(Class.Secondary) - 1);
+			Class.Lethal = FMath::RandBool() ? ECrosshairLethalType::Frag : ECrosshairLethalType::Tomahawk;
+			Inventory->ApplyLoadout(Class);
 		}
 		// A joined player's class comes from their own machine (PawnClientRestart -> ServerApplyLoadout).
 		else if (!IsRemotePlayer()) Inventory->ApplyClass();
@@ -132,7 +138,12 @@ void ACrosshairCharacter::PawnClientRestart()
 			if (auto* Input = Local->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>()) if (Inputs && Inputs->Mapping) Input->AddMappingContext(Inputs->Mapping, 10);
 	if (HasAuthority() || IsReplayPlayback() || !IsLocallyControlled()) return;
 	const FCrosshairSettings& S = GetGameInstance()->GetSubsystem<UCrosshairReplaySubsystem>()->GetSettings();
-	if (S.Classes.IsValidIndex(S.ActiveClass)) ServerApplyLoadout(S.Classes[S.ActiveClass].Primary, S.Classes[S.ActiveClass].Secondary, S.Classes[S.ActiveClass].Lethal);
+	if (S.Classes.IsValidIndex(S.ActiveClass))
+	{
+		FCrosshairClass Class = S.Classes[S.ActiveClass];
+		Class.Name.Reset();   // the host only needs the weapons
+		ServerApplyLoadout(Class);
+	}
 }
 void ACrosshairCharacter::PossessedBy(AController* NewController)
 {
@@ -308,7 +319,9 @@ void ACrosshairCharacter::Tick(float DeltaSeconds)
 		const float Bob = IsLocallyControlled() ? FMath::Sin(GetWorld()->GetTimeSeconds() * 15.f) * 1.4f * SprintAlpha : 0.f;
 		Camera->SetRelativeLocation(FVector(0, 0, EyeHeight + Bob));
 		GetCharacterMovement()->MaxWalkSpeedCrouched = Stance->GetCrouchedSpeed(CrouchSpeed);
-		GetCharacterMovement()->MaxWalkSpeed = FMath::Lerp(WalkSpeed * FMath::Lerp(1.f, 0.6f, AimAlpha), SprintSpeed, SprintAlpha);
+		// Each weapon model (and its stock and barrel) sets how fast its carrier walks and sprints.
+		const float Mobility = GetWeaponMoveSpeedMultiplier();
+		GetCharacterMovement()->MaxWalkSpeed = FMath::Lerp(WalkSpeed * FMath::Lerp(1.f, 0.6f, AimAlpha), SprintSpeed, SprintAlpha) * Mobility;
 		RecordedView.Location = Camera->GetComponentLocation();
 		RecordedView.Rotation = Camera->GetComponentRotation();
 		RecordedView.FOV = Camera->FieldOfView;
@@ -531,13 +544,13 @@ void ACrosshairCharacter::ServerLethal_Implementation(uint8 Action)
 	else if (Action == 1) Lethals->Throw();
 	else Lethals->Cycle();
 }
-void ACrosshairCharacter::ServerApplyLoadout_Implementation(int32 Primary, int32 Secondary, ECrosshairLethalType Lethal)
+void ACrosshairCharacter::ServerApplyLoadout_Implementation(const FCrosshairClass& Class)
 {
 	// Applying a class restocks ammo and lethals, so the host takes it only once, just after this soldier spawned.
 	if (!CrosshairLoadoutRules::AcceptsMatchLoadout(IsInMatch(), Inventory->Weapons.Num(), Health->bDead, bMatchLoadoutApplied, float(GetWorld()->GetTimeSeconds() - PossessedAt))) return;
 	bMatchLoadoutApplied = true;
-	// ApplyLoadout enforces the slot rules, so a joined player cannot request an illegal class either.
-	Inventory->ApplyLoadout(Primary, Secondary, Lethal == ECrosshairLethalType::Tomahawk ? Lethal : ECrosshairLethalType::Frag);
+	// ApplyLoadout enforces the slot, model and attachment rules, so a joined player cannot request an illegal class either.
+	Inventory->ApplyLoadout(Class);
 }
 void ACrosshairCharacter::ClientTargetHit_Implementation(bool bHeadshot, bool bWallbang)
 {
@@ -546,3 +559,8 @@ void ACrosshairCharacter::ClientTargetHit_Implementation(bool bHeadshot, bool bW
 }
 void ACrosshairCharacter::ClientMatchKill_Implementation(const ACrosshairCharacter* Victim, bool bHeadshot, bool bWallbang, const FString& Weapon, bool bScopedWeapon, bool bLethal)
 { RecordMatchKill(Victim, bHeadshot, bWallbang, Weapon, bScopedWeapon, bLethal); }
+float ACrosshairCharacter::GetWeaponMoveSpeedMultiplier() const
+{
+	const ACrosshairWeapon* Weapon = Inventory ? Inventory->GetCurrent() : nullptr;
+	return Weapon && Weapon->Definition ? FMath::Clamp(Weapon->Definition->MoveSpeedMultiplier, .5f, 1.5f) : 1.f;
+}
